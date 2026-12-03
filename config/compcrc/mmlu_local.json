@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "config_version": "mmlu-local-validation-v1",
+  "dataset": "mmlu",
+  "sources": {
+    "train": {
+      "path": "data/mmlu/train.csv",
+      "purpose": [
+        "D_route",
+        "D_cal",
+        "D_rule"
+      ],
+      "expected_rows": 98487,
+      "labels": "labeled"
+    },
+    "valid": {
+      "path": "data/mmlu/valid.csv",
+      "purpose": [
+        "available_labeled_source_not_selected"
+      ],
+      "expected_rows": 1528,
+      "labels": "labeled"
+    },
+    "test": {
+      "path": "data/mmlu/test.csv",
+      "purpose": [
+        "Test"
+      ],
+      "expected_rows": 13869,
+      "labels": "labeled"
+    }
+  },
+  "models_registry": "config/compcrc/model_registry.json",
+  "versions": {
+    "adapter": "mmlu-v1",
+    "prompt": "mmlu-choice-prompt-v2",
+    "evaluator": "multiple-choice-v1",
+    "parser": "choice-parser-v2",
+    "confidence": "token-geometric-mean-v1"
+  },
+  "generation": {
+    "temperature": 0.1,
+    "max_tokens": 120,
+    "stop": [
+      "\n\n\n\n"
+    ],
+    "seed": 101,
+    "chat_template": "tokenizer-chat-template-no-thinking-v1"
+  },
+  "cost_reference": [
+    1.0,
+    1.6667,
+    4.7619
+  ],
+  "cost_model": {
+    "basis": "reference-api-approximation-rounded-4dp-v1",
+    "input_prices": [
+      0.06,
+      0.1,
+      0.5
+    ],
+    "output_prices": [
+      0.12,
+      0.2,
+      0.5
+    ],
+    "output_weight": 3.0
+  },
+  "splits": {
+    "pool_source": "train",
+    "test_source": "test",
+    "seed": 101,
+    "counts": {
+      "route": 1500,
+      "cal": 1275,
+      "rule": 1000,
+      "test": 300,
+      "cal_children": {
+        "alloc": 255,
+        "D1": 318,
+        "D2": 318,
+        "D3": 384
+      }
+    }
+  },
+  "experiments": {
+    "rq1": {
+      "alpha": [
+        0.45
+      ]
+    },
+    "rq2": {
+      "alpha": [
+        0.3,
+        0.45
+      ]
+    },
+    "rq3": {
+      "alpha": [
+        0.45
+      ]
+    },
+    "rq4": {
+      "alpha": [
+        0.2,
+        0.25,
+        0.3,
+        0.35,
+        0.4,
+        0.45,
+        0.5,
+        0.55,
+        0.6,
+        0.65,
+        0.7,
+        0.75,
+        0.8
+      ]
+    }
+  },
+  "allocator": {
+    "eta": [
+      1.2,
+      1.0,
+      1.2
+    ],
+    "eta_evidence": "legacy/fgpt_mmlu_easy_test.py source defaults; historical effective values unverified",
+    "p_floor": 1e-06,
+    "p_floor_evidence": "legacy/src/FrugalGPT/alpha_allocation.py allocator eps source default; not scheduler min-p",
+    "initial_flow": "dalloc_route_arrivals",
+    "reference_rule": "frozen_route_only",
+    "reference_error_source": "dalloc_route_accepted",
+    "refine_rounds": 5,
+    "stopping_rule": "max_absolute_flow_delta",
+    "rho_max": 1.5
+  },
+  "threshold_search": {
+    "grid_size": 25,
+    "quantile_method": "linear",
+    "stopping_tolerance": 1e-06,
+    "tie_break": "threshold_tuple_ascending"
+  },
+  "route_only": {
+    "calibration_method": "independent_quantile_v1",
+    "target_coverage": [
+      0.75,
+      0.85,
+      0.95
+    ],
+    "subset_fractions": [
+      0.34,
+      0.33,
+      0.33
+    ],
+    "failure_fallback": "error"
+  },
+  "selection": {
+    "rule_order": [
+      "uniform",
+      "cost_only",
+      "flow_only",
+      "error_only",
+      "cost_flow",
+      "cost_error",
+      "flow_error",
+      "cost_flow_error"
+    ],
+    "tie_break": "rule_order_then_candidate_id",
+    "evidence": "CMP-20 engineering protocol fixed before selection; canonical eight-rule order, then candidate ID; historical tie rule unverified"
+  },
+  "deployment": {
+    "certification_failure_fallback": "abstain",
+    "cascade_end_fallback": "highest_confidence",
+    "cascade_end_tie_break": "earliest_stage"
+  },
+  "output_root": "results/compcrc"
+}

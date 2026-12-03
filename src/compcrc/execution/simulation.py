@@ -38,7 +38,7 @@ class SimulationResult:
         return self.average_cost / reference.average_cost
 
 
-def simulate_cascade(outputs, thresholds, costs: CostModel, *, sample_ids) -> SimulationResult:
+def simulate_cascade(outputs, thresholds, costs: CostModel, *, sample_ids, route_thresholds=None) -> SimulationResult:
     """Use only a frozen threshold vector; no tuning, CRC correction or I/O.
 
     outputs is stage-major, in the same query order for all three stages.
@@ -58,7 +58,17 @@ def simulate_cascade(outputs, thresholds, costs: CostModel, *, sample_ids) -> Si
     scores = tuple(tuple(value.confidence for value in xs) for xs in stages)
     errors = tuple(tuple(value.error for value in xs) for xs in stages)
     thresholds = tuple(thresholds)
-    execution = standard_cascade(scores, thresholds)
+    if route_thresholds is None:
+        execution = standard_cascade(scores, thresholds)
+    else:
+        from compcrc.core.routing import route_gated_cascade, _thresholds
+        from compcrc.execution.cascade import StandardExecution
+        route_thresholds = _thresholds(route_thresholds, "route_thresholds")
+        routing = route_gated_cascade(scores, scores, route_thresholds, thresholds)
+        execution = StandardExecution(routing, tuple(
+            QueryRoute(arrive, accept, next((k for k, yes in enumerate(accept) if yes), None))
+            for arrive, accept in zip(zip(*routing.arrive), zip(*routing.accept))))
+        thresholds = tuple(max(a, b) for a, b in zip(thresholds, route_thresholds))
     costs_per_query = costs.query_costs(execution.routing.arrive)
     statistics = tuple(evaluate_stage(score, error, arrive, threshold)
                        for score, error, arrive, threshold in

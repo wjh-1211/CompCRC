@@ -1,0 +1,5 @@
+{
+  "gpu_memory_gib": 18,
+  "gpu_reserve_gib": 2,
+  "cpu_memory_gib": 128
+}
