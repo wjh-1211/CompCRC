@@ -5,7 +5,7 @@
   "test_samples": 6,
   "generation_seed": 101,
   "chat_template": "tokenizer-chat-template-no-thinking-v1",
-  "gpu": 2,
   "gpu_memory_gib": 18,
+  "gpu_reserve_gib": 2,
   "cpu_memory_gib": 128
 }

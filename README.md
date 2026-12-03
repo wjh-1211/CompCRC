@@ -29,7 +29,7 @@ cache/compcrc/
 
 终端显示命中/待生成数。报告的 `precompute_calls` 是本次新生成次数，`precompute_outputs` 是准备好的总输出数，`cache_hits` 是复用数；`policy_calls` 和策略成本仍按模拟路由到达层统计。缓存目录由Git忽略，属于需要保留的推理资产；`tests/`保存验证报告，`results/`仍只保存主实验结果。当前已接通MMLU Route-only；GSM8K/HellaSwag适配器及CompCRC/Route-gated CRC入口尚待开发，届时必须复用 `runtime/output_cache.py`，不各自建立缓存。
 
-设置集中在 [config/compcrc/route_only_local.json](config/compcrc/route_only_local.json)：`route_samples`、`test_samples` 控制测试数量；需要测试完整规模时改为 1500、300，启动命令不变。`gpu` 默认 2，`gpu_memory_gib` 默认 18，`cpu_memory_gib` 默认 128；BF16 权重逐个加载，放不下的部分显式卸载到 CPU，因此 Qwen 推理可能明显较慢。GPU 需额外保留 2 GiB 供生成使用；资源不足时明确报错，可在配置中调整 GPU 和内存预算。程序不停止其他任务、不替换模型。
+设置集中在 [config/compcrc/route_only_local.json](config/compcrc/route_only_local.json)：`route_samples`、`test_samples` 控制测试数量；需要测试完整规模时改为 1500、300，启动命令不变。每次加载模型前自动查询所有可见 GPU，按 safetensors 权重体积选择安全预算足够的最少卡数，优先使用可用显存最多的一张卡，单卡不足时自动组合多卡。`gpu_memory_gib` 默认 18，是每卡使用上限；`gpu_reserve_gib` 默认 2，是每卡为生成及运行时保留的显存；实际每卡预算取“上限”和“当前空闲量减余量”的较小值。全部卡的预算仍不足时，使用显式配置的 `cpu_memory_gib=128` 进行 CPU 卸载，因此推理可能较慢。无需填写 GPU 编号，`CUDA_VISIBLE_DEVICES` 可限制参与分配的卡，报告中的编号是进程可见的逻辑编号。终端和每层报告的 `gpu_allocation` / `device_map` 记录显存快照、所选卡和实际映射。权重体积是容量估计，2 GiB 余量不是任意长度输入的显存保证；其他进程在检查后抢占显存仍可能 OOM，当前不会在生成中途静默迁移。程序不停止其他任务、不替换模型。
 
 终端显示各模型进度和最终指标。每次运行的 `report.json`、`generations.jsonl` 在 `tests/route_only_local/<run_id>/`：前者 `status=COMPLETED` 表示流程完成，并列出各层到达/接受数、解析失败、截断、准确率和成本；后者保留原文、token 概率及完成原因。若失败或 Ctrl+C，报告记为 FAILED/INTERRUPTED，可据此定位，修复后重新执行同一命令。COMPLETED 仅表示执行完成；若置信度全零，应检查解析/截断，不能据此认定路由有效。
 

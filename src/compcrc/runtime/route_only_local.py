@@ -21,15 +21,17 @@ RUNTIME_FILE = "config/compcrc/route_only_local.json"
 def load_runtime(config):
     runtime = json.loads(config.path(RUNTIME_FILE).read_text(encoding="utf-8"))
     expected = {"run_kind", "split_seed", "route_samples", "test_samples", "generation_seed",
-                "chat_template", "gpu", "gpu_memory_gib", "cpu_memory_gib"}
+                "chat_template", "gpu_memory_gib", "gpu_reserve_gib", "cpu_memory_gib"}
     if set(runtime) != expected or runtime["run_kind"] != "local_route_only_test":
         raise ValueError("Invalid local Route-only test configuration")
-    for key in ("split_seed", "generation_seed", "gpu"):
+    for key in ("split_seed", "generation_seed"):
         if type(runtime[key]) is not int or runtime[key] < 0:
             raise ValueError(f"{key} must be a nonnegative integer")
     for key in ("route_samples", "test_samples", "gpu_memory_gib", "cpu_memory_gib"):
         if type(runtime[key]) is not int or runtime[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
+    if type(runtime["gpu_reserve_gib"]) is not int or runtime["gpu_reserve_gib"] < 0:
+        raise ValueError("gpu_reserve_gib must be a nonnegative integer")
     if runtime["chat_template"] != TEMPLATE:
         raise ValueError(f"chat_template must be {TEMPLATE}")
     counts = config.values["splits"]["counts"]
@@ -119,7 +121,11 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
                 with ExitStack() as stack:
                     if misses:
                         print(f"[{layer}] 加载 {config.model_for(layer)[0]} ...", flush=True)
-                        stack.enter_context(model)
+                        try:
+                            stack.enter_context(model)
+                        finally:
+                            model_report.update(model.metadata)
+                            save_report()
                         model_report.update(model.metadata, weights_loaded=True)
                         save_report()
                     else:

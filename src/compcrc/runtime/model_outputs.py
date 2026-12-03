@@ -7,6 +7,7 @@ from pathlib import Path
 
 from compcrc.execution.cascade import ModelOutput
 from compcrc.datasets import stable_hash
+from compcrc.runtime.gpu import plan_cuda_allocation
 
 PROBABILITY_SOURCE = "transformers-raw-logits-log-softmax-v1"
 TEMPLATE = "tokenizer-chat-template-no-thinking-v1"
@@ -73,6 +74,7 @@ class LocalModel:
     def __init__(self, config, layer, runtime):
         self.config, self.layer, self.runtime = config, layer, runtime
         self.model = self.tokenizer = None
+        self.gpu_plan = None
 
     def prepare(self):
         """Read identity/tokenizer/generation settings without loading weights or CUDA."""
@@ -131,28 +133,60 @@ class LocalModel:
         from transformers import AutoModelForCausalLM
 
         self.prepare()
-        gpu = self.runtime["gpu"]
-        if not torch.cuda.is_available() or gpu >= torch.cuda.device_count():
-            raise RuntimeError(f"Configured CUDA GPU {gpu} is unavailable; edit route_only_local.json")
-        free, _ = torch.cuda.mem_get_info(gpu)
-        required = (self.runtime["gpu_memory_gib"] + 2) * 1024**3
-        if free < required:
-            raise RuntimeError(f"GPU {gpu} has {free / 1024**3:.1f} GiB free; need "
-                               f"{required / 1024**3:.1f} GiB including generation reserve. "
-                               "Edit gpu/gpu_memory_gib in config/compcrc/route_only_local.json.")
+        if not torch.cuda.is_available() or torch.cuda.device_count() == 0:
+            raise RuntimeError("No CUDA GPU is visible to this process")
+        weight_files = sorted(self.path.rglob("*.safetensors"))
+        weight_bytes = sum(file.stat().st_size for file in weight_files)
+        if not weight_files or weight_bytes == 0:
+            raise ValueError(f"No local safetensors weights: {self.path}")
+        free_memory = []
+        for index in range(torch.cuda.device_count()):
+            free, _ = torch.cuda.mem_get_info(index)
+            properties = torch.cuda.get_device_properties(index)
+            free_memory.append((free, properties.name))
+        self.gpu_plan = plan_cuda_allocation(
+            free_memory, weight_bytes,
+            per_gpu_limit_gib=self.runtime["gpu_memory_gib"],
+            reserve_gib=self.runtime["gpu_reserve_gib"],
+        )
+        self.selected_gpus = self.gpu_plan["selected_gpu_indices"]
+        self.metadata["gpu_allocation"] = self.gpu_plan
+        snapshot = ", ".join(
+            f"cuda:{gpu['index']} free={gpu['free_gib']:.2f}GiB budget={gpu['usable_gib']:.2f}GiB"
+            for gpu in self.gpu_plan["visible_gpus"]
+        )
+        print(f"[{self.layer}] GPU 显存：{snapshot}", flush=True)
+        print(f"[{self.layer}] 自动分配 {self.selected_gpus}；权重约 "
+              f"{self.gpu_plan['model_weight_gib']:.2f}GiB；"
+              f"预计CPU卸载={self.gpu_plan['cpu_offload_expected']}", flush=True)
+        max_memory = {
+            **self.gpu_plan["max_memory"],
+            "cpu": f'{self.runtime["cpu_memory_gib"]}GiB',
+        }
+        if self.gpu_plan["cpu_offload_expected"]:
+            self.metadata["gpu_allocation"]["note"] = (
+                "Visible safe GPU capacity is below the model weight size; "
+                "the configured CPU memory budget will be used for offload."
+            )
         try:
             self.model = AutoModelForCausalLM.from_pretrained(
                 self.path, local_files_only=True, dtype=torch.bfloat16, device_map="auto",
-                max_memory={gpu: f'{self.runtime["gpu_memory_gib"]}GiB',
-                            "cpu": f'{self.runtime["cpu_memory_gib"]}GiB'},
+                max_memory=max_memory,
                 attn_implementation="sdpa",
             ).eval()
-            self.device = torch.device(f"cuda:{gpu}")
             # Single-device Transformers models may not have hf_device_map.
             device_map = getattr(self.model, "hf_device_map", None)
             if device_map is None:
                 device_map = {"": self.model.device}
             self.metadata["device_map"] = {k: str(v) for k, v in device_map.items()}
+            # Accelerate dispatch hooks move embedding inputs to their execution
+            # device, including CPU-offloaded embeddings with meta weights.
+            gpu_devices = [device for device in device_map.values()
+                           if str(device) not in {"cpu", "disk"}]
+            main_device = gpu_devices[0] if gpu_devices else "cpu"
+            self.device = torch.device(f"cuda:{main_device}" if isinstance(main_device, int)
+                                       else main_device)
+            self.metadata["input_device"] = str(self.device)
             return self
         except BaseException:
             self.__exit__(None, None, None)
@@ -198,5 +232,6 @@ class LocalModel:
         self.model = self.tokenizer = None
         gc.collect()
         import torch
-        with torch.cuda.device(self.runtime["gpu"]):
-            torch.cuda.empty_cache()
+        for gpu in getattr(self, "selected_gpus", ()):
+            with torch.cuda.device(gpu):
+                torch.cuda.empty_cache()
