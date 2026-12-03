@@ -172,7 +172,7 @@ class HellaSwagAdapter(MultipleChoiceAdapter):
     # Match the HellaSwag cascade generation budget for a protocol-aligned
     # single-model comparison.  The environment override remains available
     # for controlled experiments, and max_tokens is part of the cache key.
-    max_tokens = int(os.environ.get("FGPT_MAX_TOKENS", "120"))
+    max_tokens = int(os.environ.get("FGPT_HELLASWAG_MAX_TOKENS", "120"))
     # Keep the shared single-model baseline aligned with the HellaSwag
     # cascade, which uses temperature=0.1.  This is part of the adapter
     # identity and therefore creates distinct cache keys from the previous
@@ -297,6 +297,10 @@ class HellaSwagAdapter(MultipleChoiceAdapter):
 class MMLUAdapter(MultipleChoiceAdapter):
     name = "mmlu"
     adapter_version = "mmlu-v3-final-letter-native-chat-template"
+    # MMLU protocol: fixed generation settings.
+    max_tokens = 120
+    temperature = 0.1
+    stop: list[str] = ["\n\n\n\n"]
 
     def build_prompt(self, prompt: str, choices: dict[str, str]) -> str:
         return (
@@ -458,7 +462,7 @@ class GSM8KAdapter(BaseAdapter):
     name = "gsm8k"
     adapter_version = "gsm8k-v1"
     provider_kind = "gsm8k"
-    max_tokens = int(os.environ.get("FGPT_MAX_TOKENS", "192"))
+    max_tokens = int(os.environ.get("FGPT_GSM8K_MAX_TOKENS", "192"))
     stop: list[str] = []
 
     def build_prompt(self, question: str) -> str:

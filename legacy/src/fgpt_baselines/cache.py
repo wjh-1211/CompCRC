@@ -127,7 +127,7 @@ class MainExperimentOutputCache:
             }
         if dataset == "gsm8k":
             payload["task_config"] = {
-                "max_tokens": int(os.environ.get("FGPT_MAX_TOKENS", "192")),
+                "max_tokens": int(os.environ.get("FGPT_GSM8K_MAX_TOKENS", "192")),
                 "use_chat_template": os.environ.get("FGPT_USE_CHAT_TEMPLATE", "1").strip().lower() in {"1", "true", "yes"},
                 "gsm8k_conf_mode": os.environ.get("FGPT_GSM8K_CONF_MODE", "verifier_ab").strip().lower(),
                 "gsm8k_verifier_output_chars": int(os.environ.get("FGPT_GSM8K_VERIFIER_OUTPUT_CHARS", "1800")),

@@ -4,13 +4,20 @@ from dataclasses import dataclass
 from math import sqrt
 from typing import Optional, Sequence
 
-from .stage import StageResult, _confidences, _threshold, _vector, evaluate_stage
+from .crc import CRCResult, certify
+from .stage import StageResult, _binary, _confidences, _threshold, _vector, evaluate_stage
+
+
+@dataclass(frozen=True)
+class SearchEvaluation:
+    stage: StageResult
+    crc: CRCResult
 
 
 @dataclass(frozen=True)
 class SearchResult:
-    selected: Optional[StageResult]
-    evaluations: tuple[StageResult, ...]
+    selected: Optional[SearchEvaluation]
+    evaluations: tuple[SearchEvaluation, ...]
 
 
 def search_threshold(
@@ -24,12 +31,13 @@ def search_threshold(
     Complete ties preserve the input grid order.
     """
     keys = {
-        "max_coverage": lambda e: (-e.coverage, -e.threshold),
-        "min_threshold": lambda e: e.threshold,
-        "max_threshold": lambda e: -e.threshold,
-        "balanced": lambda e: sqrt((1 - e.coverage) ** 2 + e.unnecessary_rate ** 2),
+        "max_coverage": lambda e: (-e.stage.coverage, -e.stage.threshold),
+        "min_threshold": lambda e: e.stage.threshold,
+        "max_threshold": lambda e: -e.stage.threshold,
+        "balanced": lambda e: sqrt((1 - e.stage.coverage) ** 2 + e.stage.unnecessary_rate ** 2),
         "cost_sensitive": lambda e: (
-            e.unnecessary_rate, -e.coverage, e.crc.corrected_risk, e.threshold),
+            e.stage.unnecessary_rate, -e.stage.coverage,
+            e.crc.corrected_risk, e.stage.threshold),
     }
     if not isinstance(prefer, str) or prefer not in keys:
         raise ValueError(f"prefer must be one of: {'|'.join(keys)}")
@@ -37,8 +45,18 @@ def search_threshold(
     thresholds = ([0.0] + sorted(set(confs)) + [1.0] if grid is None
                   else _vector(grid, "grid"))
     thresholds = tuple(_threshold(t, "grid threshold") for t in thresholds)
-    evaluations = tuple(evaluate_stage(confs, errors, reach_mask, t, alpha)
-                        for t in thresholds)
+    # This helper screens a single-layer candidate with CRC on the supplied
+    # vector. It is not the D_alloc empirical feasibility procedure.
+    wrong = _binary(errors, "errors")
+    reaches = _binary(reach_mask, "reach_mask")
+    evaluations = tuple(
+        SearchEvaluation(
+            evaluate_stage(confs, wrong, reaches, t),
+            certify(tuple((r and c >= t and error)
+                          for r, c, error in zip(reaches, confs, wrong)), alpha),
+        )
+        for t in thresholds
+    )
     feasible = [e for e in evaluations if e.crc.certified]
     selected = min(feasible, key=keys[prefer]) if feasible else None
     return SearchResult(selected, evaluations)

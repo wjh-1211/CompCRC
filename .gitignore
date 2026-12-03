@@ -4,5 +4,14 @@
 # Local Markdown documentation
 *.[mM][dD]
 
+# Keep the development progress board visible and versionable
+# !/DEVELOPMENT_PROGRESS.md
+!/README.md
+
 # Dataset exceeds GitHub's 100 MB file limit; keep it locally
 /data/mmlu/train.csv
+
+/tests/
+
+# Local main workflow diagram
+/docs/design/主流程图.png

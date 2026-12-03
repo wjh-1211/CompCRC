@@ -5,7 +5,7 @@ from math import isfinite
 from numbers import Real
 from typing import Optional, Sequence
 
-from .crc import CRCResult, _unit_interval, certify
+from .crc import _unit_interval
 
 
 def _vector(values, name):
@@ -47,19 +47,24 @@ def _threshold(value, name):
 class StageResult:
     threshold: float
     reach_count: int
+    sample_count: int
     accepted_count: int
     accepted_error_count: int
+    risk_contribution: float
     coverage: float
     unnecessary_rate: float
     conditional_error_rate: Optional[float]
-    crc: CRCResult
 
 
 def evaluate_stage(
     confidences: Sequence[float], errors: Sequence[int],
-    reach_mask: Sequence[bool], threshold: float, alpha: float,
+    reach_mask: Sequence[bool], threshold: float,
 ) -> StageResult:
-    """Evaluate reach AND confidence >= threshold; keep every input sample."""
+    """Measure accepted-error contribution on the complete supplied set.
+
+    This is empirical construction-set statistics only. Use ``certify`` on
+    the complete loss vector to obtain an independent finite-sample CRC result.
+    """
     confs = _confidences(confidences, "confidences")
     wrong = _binary(errors, "errors")
     reach = _binary(reach_mask, "reach_mask")
@@ -68,7 +73,6 @@ def evaluate_stage(
     threshold = _threshold(threshold, "threshold")
     accepted = tuple(r and c >= threshold for r, c in zip(reach, confs))
     losses = tuple(a and e for a, e in zip(accepted, wrong))
-    crc = certify(losses, alpha)
     accepted_count = sum(accepted)
     error_count = sum(losses)
     unnecessary = sum(r and not a and not e
@@ -76,10 +80,11 @@ def evaluate_stage(
     return StageResult(
         threshold=threshold,
         reach_count=sum(reach),
+        sample_count=len(confs),
         accepted_count=accepted_count,
         accepted_error_count=error_count,
+        risk_contribution=error_count / len(confs),
         coverage=accepted_count / len(confs),
         unnecessary_rate=unnecessary / len(confs),
         conditional_error_rate=error_count / accepted_count if accepted_count else None,
-        crc=crc,
     )
