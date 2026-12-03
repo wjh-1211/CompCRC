@@ -47,21 +47,29 @@ def evaluate_generation(*, adapter, sample, raw_output, token_ids, token_logprob
 
 
 def local_model_identity(path):
-    """Record config/tokenizer hashes and weight file metadata, not a trusted cache ID."""
+    """Content SHA256 for every weight/config/tokenizer file; no metadata trust.
+
+    Hashes are computed once per adapter preparation, also in cache-only mode.
+    A file changing during hashing is rejected rather than assigned an identity.
+    """
     path = Path(path)
     files = {}
-    for file in sorted(path.iterdir()):
-        if file.is_file() and file.suffix in {".json", ".jinja", ".safetensors"}:
-            stat = file.stat()
-            entry = {"bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-            if file.suffix != ".safetensors":
-                entry["sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
-            files[file.name] = entry
-    if not any(name.endswith(".safetensors") for name in files):
-        raise ValueError(f"No local safetensors weights: {path}")
-    return {"path": str(path.resolve()), "files": files,
-            "identity_hash": stable_hash(files),
-            "identity_basis": "local-metadata-v1; weight contents not checksummed"}
+    for file in sorted(path.rglob('*')):
+        if not file.is_file() or file.suffix not in {'.json', '.jinja', '.safetensors', '.model', '.txt', '.tiktoken'}:
+            continue
+        before = file.stat()
+        digest = hashlib.sha256()
+        with file.open('rb') as stream:
+            for block in iter(lambda: stream.read(8 * 1024 * 1024), b''):
+                digest.update(block)
+        after = file.stat()
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise ValueError(f'Model file changed while hashing: {file}')
+        files[str(file.relative_to(path))] = {'bytes': after.st_size, 'sha256': digest.hexdigest()}
+    if not any(name.endswith('.safetensors') for name in files):
+        raise ValueError(f'No local safetensors weights: {path}')
+    return {'path': str(path.resolve()), 'files': files,
+            'identity_hash': stable_hash(files), 'identity_basis': 'sha256-all-model-files-v2'}
 
 
 class LocalModel:
@@ -87,6 +95,7 @@ class LocalModel:
         if self.runtime["chat_template"] != TEMPLATE:
             raise ValueError(f"Only {TEMPLATE} is implemented")
         self.name, self.path = self.config.model_for(self.layer)
+        print(f'[{self.layer}] 核验本地模型文件 SHA256：{self.path}', flush=True)
         self.identity = local_model_identity(self.path)
         self.tokenizer = AutoTokenizer.from_pretrained(self.path, local_files_only=True)
         if not self.tokenizer.chat_template:
@@ -235,3 +244,37 @@ class LocalModel:
         for gpu in getattr(self, "selected_gpus", ()):
             with torch.cuda.device(gpu):
                 torch.cuda.empty_cache()
+
+
+class LocalInvoker:
+    """On-demand online callback; never loads/calls an unreachable stage.
+
+    A single stage is resident at a time. Cache hits return evaluated current
+    outputs; cache-only misses raise before entering a model context.
+    """
+
+    def __init__(self, config, runtime, *, cache_only=False, model_factory=LocalModel):
+        from compcrc.datasets import get_adapter
+        from compcrc.runtime.output_cache import OutputCache
+        self.config, self.runtime = config, runtime
+        self.adapter = get_adapter(config.dataset, versions=config.values['versions'])
+        self.cache = OutputCache(config.path('cache/compcrc'))
+        self.cache_only, self.model_factory = cache_only, model_factory
+        self.calls = []
+
+    def __call__(self, stage, sample):
+        from compcrc.runtime.output_cache import output_identity
+        if stage not in range(3) or sample.dataset != self.config.dataset:
+            raise ValueError('Online stage/dataset mismatch')
+        self.calls.append((stage, sample.sample_id))
+        model = self.model_factory(self.config, f'L{stage + 1}', self.runtime)
+        model.prepare()
+        identity = output_identity(model, sample, self.adapter)
+        record = self.cache.get(identity, sample, self.adapter)
+        if record is None:
+            if self.cache_only:
+                raise ValueError(f'Online cache-only missing L{stage + 1}/{sample.sample_id}')
+            with model:
+                record = model.generate(sample, self.adapter)
+                self.cache.put(identity, record, sample, self.adapter)
+        return record.output

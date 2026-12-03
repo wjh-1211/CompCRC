@@ -65,8 +65,8 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
               "cache": {"hits": 0, "misses": 0, "imported": 0, "skipped_import_records": 0},
               "limitations": ["Test-only split/generation seeds and tokenizer chat templates; not a paper reproduction",
                               "Reference costs are simulated policy costs, not wall time or GPU billing",
-                              "Local weight identity uses file metadata, not a trusted weight checksum",
-                              "No CRC guarantee; full CompCRC and trusted cache are not implemented"]}
+                              "Local model identity uses SHA256 contents; historical paper weight revision remains unverified",
+                              "Route-only has no CRC guarantee; full CompCRC runs through the shared standard entry"]}
 
     def save_report():
         report["elapsed_seconds"] = round(time.monotonic() - started, 3)

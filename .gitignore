@@ -19,3 +19,9 @@ __pycache__/
 
 # Shared local selected samples and model inference outputs
 /cache/compcrc/
+
+# Editable package installation metadata
+*.egg-info/
+
+# Generated experiment artifacts (including interrupted/running experiments)
+/results/

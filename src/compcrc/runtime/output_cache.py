@@ -63,9 +63,6 @@ def decode_body(body):
 class OutputCache:
     def __init__(self, root):
         self.root = Path(root)
-        for dataset in DATASET_NAMES:
-            for kind in ("samples", "outputs"):
-                (self.root / dataset / kind).mkdir(parents=True, exist_ok=True)
 
     def path(self, identity):
         dataset = identity["dataset"]
