@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "config_version": "mmlu-protocol-v1",
+  "config_version": "mmlu-protocol-v2",
   "dataset": "mmlu",
   "sources": {
     "train": {
@@ -38,6 +38,12 @@
     "chat_template": null
   },
   "cost_reference": [1.0, 1.6667, 4.7619],
+  "cost_model": {
+    "basis": "reference-api-approximation-rounded-4dp-v1",
+    "input_prices": [0.06, 0.10, 0.50],
+    "output_prices": [0.12, 0.20, 0.50],
+    "output_weight": 3.0
+  },
   "splits": {
     "pool_source": "train",
     "test_source": "test",
@@ -82,13 +88,15 @@
     "tie_break": null
   },
   "route_only": {
-    "calibration_method": null,
-    "target_coverage": null,
-    "failure_fallback": null
+    "calibration_method": "independent_quantile_v1",
+    "target_coverage": [0.75, 0.85, 0.95],
+    "subset_fractions": [0.34, 0.33, 0.33],
+    "failure_fallback": "error"
   },
   "deployment": {
     "certification_failure_fallback": null,
-    "cascade_end_fallback": "highest_confidence"
+    "cascade_end_fallback": "highest_confidence",
+    "cascade_end_tie_break": "earliest_stage"
   },
   "output_root": "results/compcrc"
 }

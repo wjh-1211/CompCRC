@@ -8,11 +8,18 @@ from compcrc.core.certification import (
     certify_cascade,
 )
 from compcrc.core.crc import CRCResult, certify
+from compcrc.execution.cascade import ModelOutput, standard_cascade
+from compcrc.execution.costs import CostModel
+from compcrc.execution.fallback import FinalAnswer, select_answer
+from compcrc.execution.simulation import SimulationResult, simulate_cascade
+from compcrc.baselines.route_baseline import RoutePolicy, calibrate_route_only
 from compcrc.core.routing import RoutingResult, route_cascade, route_gated_cascade
 from compcrc.core.search import SearchEvaluation, SearchResult, search_threshold
 from compcrc.core.stage import StageResult, evaluate_stage
 
 __all__ = [
+    "ModelOutput", "CostModel", "FinalAnswer", "SimulationResult", "RoutePolicy",
+    "standard_cascade", "select_answer", "simulate_cascade", "calibrate_route_only",
     "CRCResult",
     "CertificationResult",
     "FrozenPolicy",

@@ -118,7 +118,7 @@ def _validate_registry(registry: Mapping[str, Any]) -> None:
 def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     _expect_keys(values, {
         "schema_version", "config_version", "dataset", "sources", "models_registry",
-        "versions", "generation", "cost_reference", "splits", "experiments",
+        "versions", "generation", "cost_reference", "cost_model", "splits", "experiments",
         "allocator", "threshold_search", "route_only", "deployment", "output_root",
     }, "experiment configuration")
     if values["schema_version"] != 1 or values["dataset"] != dataset:
@@ -168,6 +168,18 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
         _finite_number(cost, f"cost_reference[{index}]", minimum=0.0, maximum=float("inf"))
         if cost == 0:
             raise ConfigError("cost_reference values must be positive")
+
+    from compcrc.execution.costs import CostModel
+    cost_model = values["cost_model"]
+    _expect_keys(cost_model, {"basis", "input_prices", "output_prices", "output_weight"}, "cost_model")
+    try:
+        exact_cost = CostModel.from_prices(cost_model["input_prices"], cost_model["output_prices"],
+                                          output_weight=cost_model["output_weight"], basis=cost_model["basis"])
+        CostModel(tuple(costs), cost_model["basis"])
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    if tuple(round(value, 4) for value in exact_cost.weights) != tuple(costs):
+        raise ConfigError("cost_reference must match the four-decimal normalized reference prices")
 
     splits = values["splits"]
     _expect_keys(splits, {"pool_source", "test_source", "seed", "counts"}, "splits")
@@ -251,19 +263,30 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     for section in ("route_only", "deployment"):
         if not isinstance(values[section], dict):
             raise ConfigError(f"{section} must be an object")
-    _expect_keys(values["route_only"], {"calibration_method", "target_coverage", "failure_fallback"}, "route_only")
-    _expect_keys(values["deployment"], {"certification_failure_fallback", "cascade_end_fallback"}, "deployment")
+    _expect_keys(values["route_only"], {"calibration_method", "target_coverage", "subset_fractions", "failure_fallback"}, "route_only")
+    _expect_keys(values["deployment"], {"certification_failure_fallback", "cascade_end_fallback", "cascade_end_tie_break"}, "deployment")
     for key, value in values["route_only"].items():
-        if value is not None and key != "target_coverage" and (not isinstance(value, str) or not value.strip()):
+        if value is not None and key not in {"target_coverage", "subset_fractions"} and (not isinstance(value, str) or not value.strip()):
             raise ConfigError(f"route_only.{key} must be a non-empty identifier or null")
-        if value is not None and key == "target_coverage":
+        if value is not None and key in {"target_coverage", "subset_fractions"}:
             if not isinstance(value, list) or len(value) != 3:
-                raise ConfigError("route_only.target_coverage must be three values or null")
+                raise ConfigError(f"route_only.{key} must be three values or null")
             for index, coverage in enumerate(value):
-                _finite_number(coverage, f"route_only.target_coverage[{index}]", minimum=0.0, maximum=1.0)
+                _finite_number(coverage, f"route_only.{key}[{index}]", minimum=0.0, maximum=1.0)
+                if coverage == 0:
+                    raise ConfigError(f"route_only.{key} values must be positive")
+            if key == "subset_fractions" and not math.isclose(sum(value), 1.0, rel_tol=0, abs_tol=1e-12):
+                raise ConfigError("route_only.subset_fractions must sum to one")
+    for key, expected in (("calibration_method", "independent_quantile_v1"), ("failure_fallback", "error")):
+        if values["route_only"][key] not in (None, expected):
+            raise ConfigError(f"route_only.{key} only supports {expected!r}")
     for key, value in values["deployment"].items():
         if value is not None and (not isinstance(value, str) or not value.strip()):
             raise ConfigError(f"deployment.{key} must be a non-empty string or null")
+    if values["deployment"]["cascade_end_fallback"] != "highest_confidence":
+        raise ConfigError("Only highest_confidence cascade-end fallback is implemented")
+    if values["deployment"]["cascade_end_tie_break"] != "earliest_stage":
+        raise ConfigError("Only earliest_stage cascade-end tie breaking is implemented")
 
 
 def load_config(
