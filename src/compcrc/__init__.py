@@ -48,3 +48,12 @@ from compcrc.core.threshold_grid import threshold_grid, threshold_grids
 __all__ += ["Allocation", "RULES", "allocate_local_budgets", "AllocationStats", "allocation_stats",
             "FrozenCandidate", "CandidatePool", "build_candidate_pool", "joint_search",
             "screen_candidate", "threshold_grid", "threshold_grids"]
+
+from compcrc.core.selection import SelectionResult, SelectionScore, select_candidate
+from compcrc.core.certification import certify_selected, certification_diagnostics
+from compcrc.execution.deployment import DeploymentDecision, decide_deployment, simulate_deployment
+from compcrc.execution.evaluation import evaluate_test
+
+__all__ += ["SelectionResult", "SelectionScore", "select_candidate", "certify_selected",
+            "certification_diagnostics", "DeploymentDecision", "decide_deployment",
+            "simulate_deployment", "evaluate_test"]

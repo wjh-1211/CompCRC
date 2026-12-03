@@ -119,7 +119,7 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     _expect_keys(values, {
         "schema_version", "config_version", "dataset", "sources", "models_registry",
         "versions", "generation", "cost_reference", "cost_model", "splits", "experiments",
-        "allocator", "threshold_search", "route_only", "deployment", "output_root",
+        "allocator", "threshold_search", "selection", "route_only", "deployment", "output_root",
     }, "experiment configuration")
     if values["schema_version"] != 1 or values["dataset"] != dataset:
         raise ConfigError(f"Configuration dataset must match selected dataset {dataset!r}")
@@ -246,6 +246,15 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     if threshold["tie_break"] != "threshold_tuple_ascending":
         raise ConfigError("threshold_search.tie_break must be threshold_tuple_ascending")
     _finite_number(threshold["stopping_tolerance"], "threshold_search.stopping_tolerance", minimum=0.0, maximum=1.0)
+    from compcrc.core.allocation import RULES
+    _expect_keys(values['selection'], {'rule_order', 'tie_break', 'evidence'}, 'selection')
+    order = values['selection']['rule_order']
+    if not isinstance(order, list) or len(order) != len(RULES) or set(order) != set(RULES):
+        raise ConfigError('selection.rule_order must contain each of the eight rules once')
+    if values['selection']['tie_break'] != 'rule_order_then_candidate_id':
+        raise ConfigError('Unsupported selection tie break')
+    if not isinstance(values['selection']['evidence'], str) or not values['selection']['evidence'].strip():
+        raise ConfigError('selection.evidence is required')
     for section in ("route_only", "deployment"):
         if not isinstance(values[section], dict):
             raise ConfigError(f"{section} must be an object")
@@ -266,7 +275,12 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     for key, expected in (("calibration_method", "independent_quantile_v1"), ("failure_fallback", "error")):
         if values["route_only"][key] not in (None, expected):
             raise ConfigError(f"route_only.{key} only supports {expected!r}")
+    failure = values['deployment']['certification_failure_fallback']
+    if failure != 'abstain':
+        raise ConfigError('Certification failure fallback must be abstain')
     for key, value in values["deployment"].items():
+        if key == 'certification_failure_fallback':
+            continue
         if value is not None and (not isinstance(value, str) or not value.strip()):
             raise ConfigError(f"deployment.{key} must be a non-empty string or null")
     if values["deployment"]["cascade_end_fallback"] != "highest_confidence":

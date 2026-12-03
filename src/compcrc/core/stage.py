@@ -45,7 +45,7 @@ def _threshold(value, name):
 
 @dataclass(frozen=True)
 class StageResult:
-    threshold: float
+    threshold: float | None  # None only for a disabled cascade
     reach_count: int
     sample_count: int
     accepted_count: int

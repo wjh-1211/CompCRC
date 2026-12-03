@@ -91,8 +91,22 @@
     "subset_fractions": [0.34, 0.33, 0.33],
     "failure_fallback": "error"
   },
+  "selection": {
+    "rule_order": [
+      "uniform",
+      "cost_only",
+      "flow_only",
+      "error_only",
+      "cost_flow",
+      "cost_error",
+      "flow_error",
+      "cost_flow_error"
+    ],
+    "tie_break": "rule_order_then_candidate_id",
+    "evidence": "CMP-20 engineering protocol fixed before selection; canonical eight-rule order, then candidate ID; historical tie rule unverified"
+  },
   "deployment": {
-    "certification_failure_fallback": null,
+    "certification_failure_fallback": "abstain",
     "cascade_end_fallback": "highest_confidence",
     "cascade_end_tie_break": "earliest_stage"
   },
