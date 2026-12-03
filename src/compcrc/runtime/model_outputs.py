@@ -1,0 +1,202 @@
+"""Local Transformers output adapter. Importing this module never loads a model."""
+
+from dataclasses import dataclass
+import gc
+import hashlib
+from pathlib import Path
+
+from compcrc.execution.cascade import ModelOutput
+from compcrc.datasets import stable_hash
+
+PROBABILITY_SOURCE = "transformers-raw-logits-log-softmax-v1"
+TEMPLATE = "tokenizer-chat-template-no-thinking-v1"
+
+
+@dataclass(frozen=True)
+class GeneratedOutput:
+    output: ModelOutput
+    metadata: dict
+
+
+def evaluate_generation(*, adapter, sample, raw_output, token_ids, token_logprobs,
+                        finish_reason, metadata):
+    """Keep missing probabilities distinct from parse failure and length stops."""
+    if not token_ids or len(token_ids) != len(token_logprobs):
+        raise ValueError("Generated tokens require one raw log probability each")
+    if finish_reason not in {"eos", "stop_string", "length"}:
+        raise ValueError("Unknown generation completion status")
+    evaluation = adapter.evaluate(raw_output, sample)
+    confidence = adapter.confidence(
+        token_logprobs=token_logprobs, parsed=evaluation.parsed,
+        complete=finish_reason != "length", probability_source=PROBABILITY_SOURCE,
+    )
+    if not confidence.protocol_satisfied:
+        raise ValueError(f"Unusable generated probabilities: {confidence.status}")
+    return GeneratedOutput(
+        ModelOutput(raw_output, evaluation.parsed.answer, confidence.score, evaluation.error),
+        {**metadata, "sample_id": sample.sample_id, "raw_output": raw_output,
+         "answer": evaluation.parsed.answer, "error": evaluation.error,
+         "confidence": confidence.score, "confidence_status": confidence.status,
+         "finish_reason": finish_reason, "complete": finish_reason != "length",
+         "token_ids": list(token_ids), "token_logprobs": list(token_logprobs),
+         "probability_source": PROBABILITY_SOURCE,
+         "token_scope": "all generated tokens including terminal EOS; prompt excluded",
+         "versions": adapter.VERSIONS},
+    )
+
+
+def local_model_identity(path):
+    """Record config/tokenizer hashes and weight file metadata, not a trusted cache ID."""
+    path = Path(path)
+    files = {}
+    for file in sorted(path.iterdir()):
+        if file.is_file() and file.suffix in {".json", ".jinja", ".safetensors"}:
+            stat = file.stat()
+            entry = {"bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+            if file.suffix != ".safetensors":
+                entry["sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
+            files[file.name] = entry
+    if not any(name.endswith(".safetensors") for name in files):
+        raise ValueError(f"No local safetensors weights: {path}")
+    return {"path": str(path.resolve()), "files": files,
+            "identity_hash": stable_hash(files),
+            "identity_basis": "local-metadata-v1; weight contents not checksummed"}
+
+
+class LocalModel:
+    """One registered BF16 model at a time, with explicitly budgeted CPU offload.
+
+    This adapter performs explicit offline precomputation. It is not an online
+    executor: the caller must charge simulated reached stages independently.
+    """
+
+    def __init__(self, config, layer, runtime):
+        self.config, self.layer, self.runtime = config, layer, runtime
+        self.model = self.tokenizer = None
+
+    def prepare(self):
+        """Read identity/tokenizer/generation settings without loading weights or CUDA."""
+        if self.tokenizer is not None:
+            return self
+        import torch
+        import transformers
+        from transformers import AutoTokenizer, GenerationConfig
+
+        if self.runtime["chat_template"] != TEMPLATE:
+            raise ValueError(f"Only {TEMPLATE} is implemented")
+        self.name, self.path = self.config.model_for(self.layer)
+        self.identity = local_model_identity(self.path)
+        self.tokenizer = AutoTokenizer.from_pretrained(self.path, local_files_only=True)
+        if not self.tokenizer.chat_template:
+            raise ValueError(f"Registered model has no chat template: {self.name}")
+        eos = GenerationConfig.from_pretrained(self.path, local_files_only=True).eos_token_id
+        if eos is None:
+            raise ValueError(f"No EOS token configured for {self.name}")
+        self.eos_ids = [eos] if isinstance(eos, int) else list(eos)
+        generation = self.config.values["generation"]
+        pad = self.tokenizer.pad_token_id
+        self.generation = GenerationConfig(
+            max_new_tokens=generation["max_tokens"],
+            do_sample=generation["temperature"] > 0,
+            temperature=generation["temperature"] if generation["temperature"] > 0 else 1.0,
+            top_k=0, top_p=1.0, repetition_penalty=1.0,
+            eos_token_id=self.eos_ids, pad_token_id=pad if pad is not None else self.eos_ids[0],
+            stop_strings=generation["stop"] or None,
+            return_dict_in_generate=True, output_logits=True,
+        )
+        self.metadata = {
+            "model": self.name, "layer": self.layer, "model_identity": self.identity,
+            "dtype": "bfloat16", "torch_version": torch.__version__,
+            "transformers_version": transformers.__version__,
+            "generation": self.generation.to_dict(), "template": TEMPLATE,
+            "chat_template_sha256": stable_hash(self.tokenizer.chat_template),
+            "enable_thinking": False, "generation_seed": self.runtime["generation_seed"],
+            "seed_rule": "sha256(generation_seed, sample_id, layer) modulo 2**32",
+        }
+        return self
+
+    def record_identity(self, sample, adapter):
+        prompt = adapter.build_prompt(sample)
+        rendered = self.tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}], tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+        )
+        seed = int(stable_hash([self.runtime["generation_seed"], sample.sample_id, self.layer])[:8], 16)
+        return {"model_identity_hash": self.identity["identity_hash"],
+                "prompt_hash": stable_hash(prompt), "rendered_prompt_hash": stable_hash(rendered),
+                "effective_seed": seed}
+
+    def __enter__(self):
+        import torch
+        from transformers import AutoModelForCausalLM
+
+        self.prepare()
+        gpu = self.runtime["gpu"]
+        if not torch.cuda.is_available() or gpu >= torch.cuda.device_count():
+            raise RuntimeError(f"Configured CUDA GPU {gpu} is unavailable; edit route_only_local.json")
+        free, _ = torch.cuda.mem_get_info(gpu)
+        required = (self.runtime["gpu_memory_gib"] + 2) * 1024**3
+        if free < required:
+            raise RuntimeError(f"GPU {gpu} has {free / 1024**3:.1f} GiB free; need "
+                               f"{required / 1024**3:.1f} GiB including generation reserve. "
+                               "Edit gpu/gpu_memory_gib in config/compcrc/route_only_local.json.")
+        try:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.path, local_files_only=True, dtype=torch.bfloat16, device_map="auto",
+                max_memory={gpu: f'{self.runtime["gpu_memory_gib"]}GiB',
+                            "cpu": f'{self.runtime["cpu_memory_gib"]}GiB'},
+                attn_implementation="sdpa",
+            ).eval()
+            self.device = torch.device(f"cuda:{gpu}")
+            # Single-device Transformers models may not have hf_device_map.
+            device_map = getattr(self.model, "hf_device_map", None)
+            if device_map is None:
+                device_map = {"": self.model.device}
+            self.metadata["device_map"] = {k: str(v) for k, v in device_map.items()}
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
+    def generate(self, sample, adapter):
+        import torch
+        from transformers import set_seed
+
+        prompt = adapter.build_prompt(sample)
+        rendered = self.tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}], tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+        )
+        inputs = self.tokenizer(rendered, add_special_tokens=False, return_tensors="pt").to(self.device)
+        seed = int(stable_hash([self.runtime["generation_seed"], sample.sample_id, self.layer])[:8], 16)
+        set_seed(seed)
+        with torch.inference_mode():
+            generated = self.model.generate(**inputs, generation_config=self.generation, tokenizer=self.tokenizer)
+        ids = generated.sequences[0, inputs.input_ids.shape[1]:].tolist()
+        if len(ids) != len(generated.logits):
+            raise ValueError("Model did not supply raw logits for every generated token")
+        # generate().scores may include temperature/top-p transforms. Use raw
+        # logits explicitly and normalize in FP32 before selecting each token.
+        logprobs = [float(torch.log_softmax(logits[0].float(), dim=-1)[token].item())
+                    for token, logits in zip(ids, generated.logits)]
+        raw = self.tokenizer.decode(ids, skip_special_tokens=True)
+        stops = self.config.values["generation"]["stop"]
+        stop_positions = [raw.index(stop) for stop in stops if stop and stop in raw]
+        finish = "stop_string" if stop_positions else "eos" if ids and ids[-1] in self.eos_ids else "length"
+        # Keep raw text including the matched stop string for an auditable record.
+        result = evaluate_generation(
+            adapter=adapter, sample=sample, raw_output=raw, token_ids=ids,
+            token_logprobs=logprobs, finish_reason=finish,
+            metadata={"model_identity_hash": self.identity["identity_hash"],
+                      "prompt_hash": stable_hash(prompt), "rendered_prompt_hash": stable_hash(rendered),
+                      "effective_seed": seed},
+        )
+        del generated, inputs
+        return result
+
+    def __exit__(self, *args):
+        self.model = self.tokenizer = None
+        gc.collect()
+        import torch
+        with torch.cuda.device(self.runtime["gpu"]):
+            torch.cuda.empty_cache()

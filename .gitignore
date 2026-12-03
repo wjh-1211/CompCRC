@@ -16,3 +16,6 @@
 # Python bytecode caches
 __pycache__/
 *.py[cod]
+
+# Shared local selected samples and model inference outputs
+/cache/compcrc/
