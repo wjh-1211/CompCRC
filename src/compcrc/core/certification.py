@@ -1,48 +1,15 @@
 """Independent stage certification for one frozen standard cascade."""
 
 from dataclasses import dataclass
-from math import fsum, ulp
+from math import fsum
 from typing import Sequence
 
-from compcrc.core.crc import _unit_interval, certify
-from compcrc.core.routing import _three, _thresholds, route_cascade
+from compcrc.core.crc import certify
+from compcrc.core.routing import route_cascade
 from compcrc.core.stage import _binary, evaluate_stage
 
 
-def _identifier(value, name):
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string")
-    return value
-
-
-@dataclass(frozen=True)
-class FrozenPolicy:
-    """Candidate snapshot and expected independent certification splits."""
-
-    candidate_id: str
-    candidate_hash: str
-    split_hashes: tuple[str, ...]
-    thresholds: tuple[float, ...]
-    local_budgets: tuple[float, ...]
-    global_budget: float
-
-    def __post_init__(self):
-        object.__setattr__(self, "candidate_id", _identifier(self.candidate_id, "candidate_id"))
-        object.__setattr__(self, "candidate_hash", _identifier(self.candidate_hash, "candidate_hash"))
-        hashes = tuple(_identifier(value, f"split_hashes[{i}]")
-                       for i, value in enumerate(_three(self.split_hashes, "split_hashes")))
-        if len(set(hashes)) != 3:
-            raise ValueError("split_hashes must identify three distinct certification sets")
-        object.__setattr__(self, "split_hashes", hashes)
-        object.__setattr__(self, "thresholds", _thresholds(self.thresholds, "thresholds"))
-        budgets = tuple(_unit_interval(value, f"local_budgets[{i}]")
-                        for i, value in enumerate(_three(self.local_budgets, "local_budgets")))
-        global_budget = _unit_interval(self.global_budget, "global_budget")
-        total = fsum(budgets)
-        if abs(total - global_budget) > ulp(global_budget):
-            raise ValueError("sum of local_budgets must equal global_budget")
-        object.__setattr__(self, "local_budgets", budgets)
-        object.__setattr__(self, "global_budget", global_budget)
+from compcrc.core.candidate import FrozenPolicy, _identifier
 
 
 @dataclass(frozen=True)

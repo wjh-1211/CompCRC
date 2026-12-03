@@ -36,3 +36,15 @@ __all__ = [
     "route_gated_cascade",
     "search_threshold",
 ]
+
+from compcrc.core.allocation import Allocation, RULES, allocate_local_budgets
+from compcrc.core.allocation_stats import AllocationStats, allocation_stats
+from compcrc.core.candidate import FrozenCandidate, CandidatePool
+from compcrc.core.candidate_builder import build_candidate_pool
+from compcrc.core.joint_search import joint_search
+from compcrc.core.screening import screen_candidate
+from compcrc.core.threshold_grid import threshold_grid, threshold_grids
+
+__all__ += ["Allocation", "RULES", "allocate_local_budgets", "AllocationStats", "allocation_stats",
+            "FrozenCandidate", "CandidatePool", "build_candidate_pool", "joint_search",
+            "screen_candidate", "threshold_grid", "threshold_grids"]

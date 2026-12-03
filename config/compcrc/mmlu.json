@@ -72,20 +72,18 @@
     "eta_evidence": "legacy/fgpt_mmlu_easy_test.py source defaults; historical effective values unverified",
     "p_floor": 0.000001,
     "p_floor_evidence": "legacy/src/FrugalGPT/alpha_allocation.py allocator eps source default; not scheduler min-p",
-    "initial_flow": null,
-    "reference_rule": null,
-    "reference_thresholds": null,
-    "reference_error_source": null,
+    "initial_flow": "dalloc_route_arrivals",
+    "reference_rule": "frozen_route_only",
+    "reference_error_source": "dalloc_route_accepted",
     "refine_rounds": 5,
-    "stopping_rule": null,
+    "stopping_rule": "max_absolute_flow_delta",
     "rho_max": 1.5
   },
   "threshold_search": {
-    "grid": null,
-    "initialization": null,
-    "max_iterations": null,
-    "stopping_tolerance": null,
-    "tie_break": null
+    "grid_size": 25,
+    "quantile_method": "linear",
+    "stopping_tolerance": 0.000001,
+    "tie_break": "threshold_tuple_ascending"
   },
   "route_only": {
     "calibration_method": "independent_quantile_v1",

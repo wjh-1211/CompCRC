@@ -211,7 +211,7 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     allocator = values["allocator"]
     _expect_keys(allocator, {
         "eta", "eta_evidence", "p_floor", "p_floor_evidence", "initial_flow",
-        "reference_rule", "reference_thresholds", "reference_error_source",
+        "reference_rule", "reference_error_source",
         "refine_rounds", "stopping_rule", "rho_max",
     }, "allocator")
     if not isinstance(allocator["eta"], list) or len(allocator["eta"]) != 3:
@@ -231,35 +231,21 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     for key in ("eta_evidence", "p_floor_evidence"):
         if not isinstance(allocator[key], str) or not allocator[key].strip():
             raise ConfigError(f"allocator.{key} must identify its evidence")
-    for key in ("initial_flow", "reference_thresholds"):
-        value = allocator[key]
-        if value is not None:
-            if not isinstance(value, list) or len(value) != 3:
-                raise ConfigError(f"allocator.{key} must have three values or null")
-            for index, item in enumerate(value):
-                _finite_number(item, f"allocator.{key}[{index}]", minimum=0.0, maximum=1.0 if key == "initial_flow" else float("inf"))
-            if key == "initial_flow" and not (value[0] == 1 and value[0] >= value[1] >= value[2]):
-                raise ConfigError("initial_flow must have L1=1 and non-increasing arrival rates")
-    for key in ("reference_rule", "reference_error_source", "stopping_rule"):
-        if allocator[key] is not None and (not isinstance(allocator[key], str) or not allocator[key].strip()):
-            raise ConfigError(f"allocator.{key} must be a non-empty identifier or null")
+    protocols = {"initial_flow": "dalloc_route_arrivals", "reference_rule": "frozen_route_only",
+                 "reference_error_source": "dalloc_route_accepted", "stopping_rule": "max_absolute_flow_delta"}
+    for key, expected in protocols.items():
+        if allocator[key] != expected:
+            raise ConfigError(f"allocator.{key} must be {expected}")
 
     threshold = values["threshold_search"]
-    _expect_keys(threshold, {"grid", "initialization", "max_iterations", "stopping_tolerance", "tie_break"}, "threshold_search")
-    if threshold["grid"] is not None:
-        if not isinstance(threshold["grid"], list) or not threshold["grid"]:
-            raise ConfigError("threshold_search.grid must be a non-empty threshold list or null")
-        for index, value in enumerate(threshold["grid"]):
-            _finite_number(value, f"threshold_search.grid[{index}]", minimum=0.0, maximum=float("inf"))
-    for key in ("initialization", "tie_break"):
-        if threshold[key] is not None and (not isinstance(threshold[key], str) or not threshold[key].strip()):
-            raise ConfigError(f"threshold_search.{key} must be a non-empty identifier or null")
-    for key in threshold:
-        if threshold[key] is not None and key in {"max_iterations", "stopping_tolerance"}:
-            if key == "max_iterations" and (isinstance(threshold[key], bool) or not isinstance(threshold[key], int) or threshold[key] <= 0):
-                raise ConfigError("threshold_search.max_iterations must be a positive integer or null")
-            if key == "stopping_tolerance":
-                _finite_number(threshold[key], "threshold_search.stopping_tolerance", minimum=0.0, maximum=1.0)
+    _expect_keys(threshold, {"grid_size", "quantile_method", "stopping_tolerance", "tie_break"}, "threshold_search")
+    if type(threshold["grid_size"]) is not int or threshold["grid_size"] < 2:
+        raise ConfigError("threshold_search.grid_size must be an integer >= 2")
+    if threshold["quantile_method"] != "linear":
+        raise ConfigError("threshold_search.quantile_method must be linear")
+    if threshold["tie_break"] != "threshold_tuple_ascending":
+        raise ConfigError("threshold_search.tie_break must be threshold_tuple_ascending")
+    _finite_number(threshold["stopping_tolerance"], "threshold_search.stopping_tolerance", minimum=0.0, maximum=1.0)
     for section in ("route_only", "deployment"):
         if not isinstance(values[section], dict):
             raise ConfigError(f"{section} must be an object")
@@ -326,7 +312,7 @@ def unresolved_settings(config: ExperimentConfig) -> tuple[str, ...]:
     if values["splits"]["seed"] is None:
         unresolved.append("split seed")
     allocator = values["allocator"]
-    for key in ("initial_flow", "reference_rule", "reference_thresholds", "reference_error_source", "stopping_rule"):
+    for key in ("initial_flow", "reference_rule", "reference_error_source", "stopping_rule"):
         if allocator[key] is None:
             unresolved.append(f"allocator.{key}")
     for key, value in values["threshold_search"].items():
