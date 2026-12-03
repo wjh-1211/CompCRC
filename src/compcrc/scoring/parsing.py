@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 from typing import Mapping
 
-PARSER_VERSION = "choice-parser-v1"
+PARSER_VERSION = "choice-parser-v2"
 EVALUATOR_VERSION = "multiple-choice-v1"
 CHOICES = frozenset("ABCD")
 
@@ -52,6 +52,9 @@ def parse_choice(raw_output: str, *, choices: Mapping[str, str] | None = None) -
             return ChoiceResult(raw_output, None, "ambiguous")
         if answers:
             return ChoiceResult(raw_output, next(iter(answers)), "parsed")
+    # Normalize paired Markdown emphasis without choosing an answer from an
+    # explanation. Distinct option letters remain ambiguous after normalization.
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
     # Uppercase only prevents the English article 'a' from becoming option A.
     letters = set(re.findall(r"(?<![\w])([ABCD])(?![\w])", text))
     if len(letters) > 1:

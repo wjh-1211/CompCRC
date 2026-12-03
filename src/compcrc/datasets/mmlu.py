@@ -8,7 +8,7 @@ from compcrc.scoring.confidence import CONFIDENCE_VERSION, geometric_confidence
 from compcrc.scoring.parsing import PARSER_VERSION, evaluate_choice
 
 ADAPTER_VERSION = "mmlu-v1"
-PROMPT_VERSION = "mmlu-choice-prompt-v1"
+PROMPT_VERSION = "mmlu-choice-prompt-v2"
 EVALUATOR_VERSION = "multiple-choice-v1"
 CHOICES = "ABCD"
 VERSIONS = {"adapter": ADAPTER_VERSION, "prompt": PROMPT_VERSION,
@@ -46,12 +46,18 @@ def load(path: str | Path, *, source_split: str) -> tuple[Sample, ...]:
 
 
 def build_prompt(sample: Sample) -> str:
-    """Preserve the old cascade's four-option prompt, with a new explicit version."""
+    """Use the same explicit single-letter answer contract for all three models."""
     if sample.dataset != "mmlu" or sample.prompt_version != PROMPT_VERSION:
         raise ValueError("MMLU prompt requires the matching dataset and prompt version")
     question = sample.input_content["question"]
     choices = sample.input_content["choices"]
-    return f"Question: {question}\n" + "".join(f"{key}. {choices[key]}\n" for key in CHOICES) + "Answer:"
+    instruction = (
+        "Answer the multiple-choice question. Reply with exactly one uppercase letter: A, B, C, or D. "
+        "Do not include explanations, option text, or Markdown formatting.\n\n"
+    )
+    return instruction + f"Question: {question}\n" + "".join(
+        f"{key}. {choices[key]}\n" for key in CHOICES
+    ) + "Reply with only the answer letter:"
 
 
 def evaluate(raw_output: str, sample: Sample):

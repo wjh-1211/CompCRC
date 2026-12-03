@@ -37,7 +37,9 @@ def run(*, seed: int):
     for split in ("D_route", "D_alloc", "D1", "D2", "D3", "D_rule", "Test"):
         sample = by_id[manifest.splits[split][0]]
         prompt = adapter.build_prompt(sample)
-        assert prompt.startswith("Question:") and prompt.endswith("Answer:")
+        assert "Reply with exactly one uppercase letter: A, B, C, or D." in prompt
+        assert f"Question: {sample.input_content['question']}\n" in prompt
+        assert prompt.endswith("Reply with only the answer letter:")
         evaluation = adapter.evaluate(sample.gold, sample)
         confidence = adapter.confidence(token_logprobs=[math.log(0.81), math.log(0.49)], parsed=evaluation.parsed, complete=True, probability_source="synthetic-selftest")
         assert evaluation.correct and not evaluation.error

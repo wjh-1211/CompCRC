@@ -8,7 +8,7 @@
 python scripts/run_route_only.py
 ```
 
-默认使用注册的 Llama-3.2-3B-Instruct、GLM-4-9B-0414、Qwen3-14B，对 MMLU 的 **12 条 D_route + 6 条 Test** 做真实模型连通测试。每次先固定样本、检查共享缓存，仅为缺失输出加载对应模型并生成，整层命中则跳过权重加载；随后冻结 Route-only 阈值并评估。三层输出通过预计算或缓存准备，策略调用成本只按路由到达层计费。
+默认使用注册的 Llama-3.2-3B-Instruct、GLM-4-9B-0414、Qwen3-14B，对 MMLU 的 **12 条 D_route + 6 条 Test** 做真实模型连通测试。三个模型统一要求只输出一个大写选项字母 A/B/C/D，不解释、不带选项文本或Markdown。当前提示词为 `mmlu-choice-prompt-v2`，解析器为 `choice-parser-v2`；明确的加粗答案可解析，多选冲突仍拒绝，达到120token上限的截断置信度仍为0。每次先固定样本、检查共享缓存，仅为缺失输出加载对应模型并生成，整层命中则跳过权重加载；随后冻结 Route-only 阈值并评估。三层输出通过预计算或缓存准备，策略调用成本只按路由到达层计费。
 
 共享缓存固定放在 `cache/compcrc/`，供三个数据集的 Route-only、CompCRC、Route-gated CRC 共用：
 
@@ -25,7 +25,7 @@ cache/compcrc/
     └── outputs/
 ```
 
-缓存身份包含数据集/题目、模型文件身份、prompt/template、生成参数/seed、解析与confidence版本及概率来源；不包含方法名、alpha、阈值或split，同协议输出可跨方法复用。每条生成完成立即原子保存，中断后只补缺失；修改模型、prompt或生成协议会重新生成对应输出。先固定数据划分，再查缓存，缓存命中不影响抽样。当前测试入口过去留下的JSONL会核验完整元数据后导入，不导入legacy缓存或证据不足的记录。
+缓存身份包含数据集/题目、模型文件身份、prompt/template、生成参数/seed、解析与confidence版本及概率来源；不包含方法名、alpha、阈值或split，同协议输出可跨方法复用。每条生成完成立即原子保存，中断后只补缺失；修改模型、prompt或生成协议会重新生成对应输出。本次提示词/解析版本升级使三层旧缓存全部失效，旧日志也不能重新导入；用原命令启动即可按新协议重新推理，不需手工删缓存。先固定数据划分，再查缓存，缓存命中不影响抽样。当前测试入口过去留下的JSONL会核验完整元数据后导入，不导入legacy缓存或证据不足的记录。
 
 终端显示命中/待生成数。报告的 `precompute_calls` 是本次新生成次数，`precompute_outputs` 是准备好的总输出数，`cache_hits` 是复用数；`policy_calls` 和策略成本仍按模拟路由到达层统计。缓存目录由Git忽略，属于需要保留的推理资产；`tests/`保存验证报告，`results/`仍只保存主实验结果。当前已接通MMLU Route-only；GSM8K/HellaSwag适配器及CompCRC/Route-gated CRC入口尚待开发，届时必须复用 `runtime/output_cache.py`，不各自建立缓存。
 
