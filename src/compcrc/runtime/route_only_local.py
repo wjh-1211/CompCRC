@@ -173,11 +173,17 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
                     "answer_source_stage": query.final.source_stage, "error": query.final.output.error,
                     "cascade_end_fallback": query.final.cascade_end_fallback, "cost": query.cost}
                    for sid, query in zip(test_ids, result.queries)]
+        normalized_cost_ratio = result.cost_ratio(result)
         report.update(
             status="COMPLETED", policy=policy.to_dict(), policy_hash=frozen_hash,
+            dataset=config.dataset, method="Route-only", test_count=len(test_ids),
+            crc_status="N/A", formal_guarantee="none",
             sample_ids_hash=stable_hash(ids),
             metrics={"accuracy": result.accuracy, "average_cost": result.average_cost,
                      "accepted_error_risk": result.accepted_error_risk,
+                     "route_only_average_cost": result.average_cost,
+                     "normalized_cost_ratio": normalized_cost_ratio,
+                     "accuracy_per_cost": result.accuracy / normalized_cost_ratio,
                      "fallback_rate": result.fallback_rate, "cost_basis": result.cost_basis,
                      "cost_weights": result.cost_weights,
                      "stage_arrivals": [sum(q.route.arrive[k] for q in result.queries) for k in range(3)],
@@ -189,8 +195,17 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
             test_queries=queries,
         )
         save_report()
-        print(f"\nRoute-only 流程完成：accuracy={result.accuracy:.3f}, "
-              f"average_cost={result.average_cost:.4f}, fallback_rate={result.fallback_rate:.3f}", flush=True)
+        metrics = report["metrics"]
+        print("\nRoute-only 流程完成：本地测试集结果（非正式主实验）", flush=True)
+        print("Dataset | Method | Test N | Risk | Accuracy | Cost | Acc./Cost | CRC", flush=True)
+        print(f"{report['dataset']} | {report['method']} | {report['test_count']} | "
+              f"{metrics['accepted_error_risk']:.4f} | {metrics['accuracy']:.4f} | "
+              f"{metrics['normalized_cost_ratio']:.4f} | {metrics['accuracy_per_cost']:.4f} | "
+              f"{report['crc_status']}", flush=True)
+        print("Cost = 平均累计调用成本 / 同一 Test 上 Route-only 的平均累计调用成本；"
+              "Acc./Cost = Accuracy / Cost。", flush=True)
+        print(f"Average Cost={metrics['average_cost']:.4f}；"
+              f"Fallback Rate={metrics['fallback_rate']:.4f}；正式风险保证：none。", flush=True)
         print(f"Test 各层到达数：{report['metrics']['stage_arrivals']}；阈值：{policy.thresholds}", flush=True)
         print(f"报告：{report_path}\n原始输出与 token 概率：{directory / 'generations.jsonl'}", flush=True)
         if any(model["zero_confidence"] for model in report["models"]):
