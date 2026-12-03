@@ -7,6 +7,7 @@ adopted experimental default or a recovered historical split.
 import argparse
 import json
 import math
+import tempfile
 from pathlib import Path
 
 from compcrc import FrozenPolicy, StageData, certify_cascade
@@ -14,19 +15,23 @@ from compcrc.config import load_config, model_path_status, unresolved_settings
 from compcrc.datasets import get_adapter, stable_hash
 from compcrc.splitting import DataSplitter, SplitManifest, SplitSizes
 
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_DIR = ROOT / "tests" / "cmp_a_selftest"
 
-def run(output: Path, *, seed: int):
+
+def run(*, seed: int):
     config = load_config("mmlu", verify_sources=True)
     adapter = get_adapter(config.dataset, versions=config.values["versions"])
     pool = adapter.load(config.source_path("train"), source_split="train")
     test_pool = adapter.load(config.source_path("test"), source_split="test")
     sizes = SplitSizes.from_config(config)
     manifest = DataSplitter(sizes, seed=seed).split(pool, test_pool)
-    output.mkdir(parents=True, exist_ok=True)
-    manifest_path = output / "selftest_manifest.json"
-    manifest.save(manifest_path)
-    restored = SplitManifest.load(manifest_path, pool=pool, test_pool=test_pool)
-    assert manifest.to_dict() == restored.to_dict()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cmp_a_manifest_", dir=OUTPUT_DIR) as temporary:
+        manifest_path = Path(temporary) / "selftest_manifest.json"
+        manifest.save(manifest_path)
+        restored = SplitManifest.load(manifest_path, pool=pool, test_pool=test_pool)
+        assert manifest.to_dict() == restored.to_dict()
     assert len(manifest.members) == 4075
     by_id = {sample.sample_id: sample for sample in (*pool, *test_pool)}
     for split in ("D_route", "D_alloc", "D1", "D2", "D3", "D_rule", "Test"):
@@ -62,17 +67,16 @@ def run(output: Path, *, seed: int):
         "crc_synthetic_sample_counts": [stage.sample_count for stage in certificate.stages],
         "model_paths_present": model_path_status(config), "unresolved_settings": unresolved_settings(config),
     }
-    (output / "selftest_report.json").write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (OUTPUT_DIR / "selftest_report.json").write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, required=True, help="explicit self-test fixture seed, not experiment configuration")
     args = parser.parse_args()
-    run(args.output, seed=args.seed)
+    run(seed=args.seed)
 
 
 if __name__ == "__main__":

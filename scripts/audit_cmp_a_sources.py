@@ -1,6 +1,6 @@
 """Read-only source/cache inventory for EXP-02; does not load models.
 
-Run: python scripts/audit_cmp_a_sources.py --output <inventory.json>
+Run: python scripts/audit_cmp_a_sources.py
 """
 
 import argparse
@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_PATH = ROOT / "tests" / "cmp_a_selftest" / "source_inventory.json"
 
 
 def digest(value):
@@ -91,22 +92,20 @@ def audit_sources(root=ROOT):
     return {
         "inventory_version": "cmp-a-sources-v1", "files": records,
         "cache_files": [str(path.relative_to(root)) for path in sorted(cache.rglob("*")) if path.is_file()] if cache.exists() else [],
-        "historical_manifest_files": [str(path.relative_to(root)) for path in sorted(root.rglob("*manifest*.json")) if ".git" not in path.parts and "results" not in path.parts],
+        "historical_manifest_files": [str(path.relative_to(root)) for path in sorted(root.rglob("*manifest*.json")) if not {".git", "results", "tests"}.intersection(path.parts)],
         "minimum_unique_labeled_samples_per_dataset": 4075,
         "source_revision_status": "Upstream dataset revisions unavailable; local file SHA256 identifies this inventory",
     }
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
     inventory = audit_sources()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(inventory, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_PATH.write_text(json.dumps(inventory, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     for source in inventory["files"]:
         print(f"{source['path']}: {source.get('rows', 'missing')} rows, {source.get('labeled_rows', 0)} labeled")
-    print(f"cache files: {len(inventory['cache_files'])}; wrote {args.output}")
+    print(f"cache files: {len(inventory['cache_files'])}; wrote {OUTPUT_PATH.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
