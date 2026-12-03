@@ -4,8 +4,8 @@ import csv
 from pathlib import Path
 
 from . import Sample, make_sample, validate_unique
-from ..confidence import CONFIDENCE_VERSION, geometric_confidence
-from ..parsing import PARSER_VERSION, evaluate_choice
+from compcrc.scoring.confidence import CONFIDENCE_VERSION, geometric_confidence
+from compcrc.scoring.parsing import PARSER_VERSION, evaluate_choice
 
 ADAPTER_VERSION = "mmlu-v1"
 PROMPT_VERSION = "mmlu-choice-prompt-v1"

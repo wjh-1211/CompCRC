@@ -5,7 +5,7 @@ from math import isfinite
 from numbers import Real
 from typing import Optional, Sequence
 
-from .crc import _unit_interval
+from compcrc.core.crc import _unit_interval
 
 
 def _vector(values, name):

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Sequence
 
-from .stage import _confidences, _threshold, _vector
+from compcrc.core.stage import _confidences, _threshold, _vector
 
 
 def _three(values, name):

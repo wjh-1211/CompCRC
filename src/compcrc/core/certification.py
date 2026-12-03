@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from math import fsum, ulp
 from typing import Sequence
 
-from .crc import _unit_interval, certify
-from .routing import _three, _thresholds, route_cascade
-from .stage import _binary, evaluate_stage
+from compcrc.core.crc import _unit_interval, certify
+from compcrc.core.routing import _three, _thresholds, route_cascade
+from compcrc.core.stage import _binary, evaluate_stage
 
 
 def _identifier(value, name):

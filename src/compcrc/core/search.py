@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from math import sqrt
 from typing import Optional, Sequence
 
-from .crc import CRCResult, certify
-from .stage import StageResult, _binary, _confidences, _threshold, _vector, evaluate_stage
+from compcrc.core.crc import CRCResult, certify
+from compcrc.core.stage import StageResult, _binary, _confidences, _threshold, _vector, evaluate_stage
 
 
 @dataclass(frozen=True)

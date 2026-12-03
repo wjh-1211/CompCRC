@@ -13,7 +13,7 @@ from pathlib import Path
 from compcrc import FrozenPolicy, StageData, certify_cascade
 from compcrc.config import load_config, model_path_status, unresolved_settings
 from compcrc.datasets import get_adapter, stable_hash
-from compcrc.splitting import DataSplitter, SplitManifest, SplitSizes
+from compcrc.datasets.splitting import DataSplitter, SplitManifest, SplitSizes
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "tests" / "cmp_a_selftest"

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Sequence
 
-from .parsing import ChoiceResult
+from compcrc.scoring.parsing import ChoiceResult
 
 CONFIDENCE_VERSION = "token-geometric-mean-v1"
 

@@ -12,3 +12,7 @@
 
 # Local main workflow diagram
 /docs/design/主流程图.png
+
+# Python bytecode caches
+__pycache__/
+*.py[cod]

@@ -5,7 +5,7 @@ import hashlib
 import json
 from typing import Any, Mapping
 
-from ..config import DATASET_NAMES
+from compcrc.config import DATASET_NAMES
 
 
 def stable_hash(value: Any) -> str:

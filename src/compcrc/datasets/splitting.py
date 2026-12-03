@@ -6,7 +6,7 @@ from pathlib import Path
 import random
 from typing import Any, Mapping, Sequence
 
-from .datasets import Sample, stable_hash, validate_unique
+from compcrc.datasets import Sample, stable_hash, validate_unique
 
 LEAVES = ("D_route", "D_alloc", "D1", "D2", "D3", "D_rule", "Test")
 CAL_CHILDREN = ("D_alloc", "D1", "D2", "D3")
