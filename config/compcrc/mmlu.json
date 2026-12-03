@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "config_version": "mmlu-protocol-v1",
+  "dataset": "mmlu",
+  "sources": {
+    "train": {
+      "path": "data/mmlu/train.csv",
+      "purpose": ["D_route", "D_cal", "D_rule"],
+      "expected_rows": 98487,
+      "labels": "labeled"
+    },
+    "valid": {
+      "path": "data/mmlu/valid.csv",
+      "purpose": ["available_labeled_source_not_selected"],
+      "expected_rows": 1528,
+      "labels": "labeled"
+    },
+    "test": {
+      "path": "data/mmlu/test.csv",
+      "purpose": ["Test"],
+      "expected_rows": 13869,
+      "labels": "labeled"
+    }
+  },
+  "models_registry": "config/compcrc/model_registry.json",
+  "versions": {
+    "adapter": "mmlu-v1",
+    "prompt": "mmlu-choice-prompt-v1",
+    "evaluator": "multiple-choice-v1",
+    "parser": "choice-parser-v1",
+    "confidence": "token-geometric-mean-v1"
+  },
+  "generation": {
+    "temperature": 0.1,
+    "max_tokens": 120,
+    "stop": ["\n\n\n\n"],
+    "seed": null,
+    "chat_template": null
+  },
+  "cost_reference": [1.0, 1.6667, 4.7619],
+  "splits": {
+    "pool_source": "train",
+    "test_source": "test",
+    "seed": null,
+    "counts": {
+      "route": 1500,
+      "cal": 1275,
+      "rule": 1000,
+      "test": 300,
+      "cal_children": {
+        "alloc": 255,
+        "D1": 318,
+        "D2": 318,
+        "D3": 384
+      }
+    }
+  },
+  "experiments": {
+    "rq1": {"alpha": [0.45]},
+    "rq2": {"alpha": [0.3, 0.45]},
+    "rq3": {"alpha": [0.45]},
+    "rq4": {"alpha": [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8]}
+  },
+  "allocator": {
+    "eta": [1.2, 1.0, 1.2],
+    "eta_evidence": "legacy/fgpt_mmlu_easy_test.py source defaults; historical effective values unverified",
+    "p_floor": 0.000001,
+    "p_floor_evidence": "legacy/src/FrugalGPT/alpha_allocation.py allocator eps source default; not scheduler min-p",
+    "initial_flow": null,
+    "reference_rule": null,
+    "reference_thresholds": null,
+    "reference_error_source": null,
+    "refine_rounds": 5,
+    "stopping_rule": null,
+    "rho_max": 1.5
+  },
+  "threshold_search": {
+    "grid": null,
+    "initialization": null,
+    "max_iterations": null,
+    "stopping_tolerance": null,
+    "tie_break": null
+  },
+  "route_only": {
+    "calibration_method": null,
+    "target_coverage": null,
+    "failure_fallback": null
+  },
+  "deployment": {
+    "certification_failure_fallback": null,
+    "cascade_end_fallback": "highest_confidence"
+  },
+  "output_root": "results/compcrc"
+}
