@@ -1,0 +1,11 @@
+{
+  "run_kind": "local_route_only_test",
+  "split_seed": 101,
+  "route_samples": 12,
+  "test_samples": 6,
+  "generation_seed": 101,
+  "chat_template": "tokenizer-chat-template-no-thinking-v1",
+  "gpu": 2,
+  "gpu_memory_gib": 18,
+  "cpu_memory_gib": 128
+}
