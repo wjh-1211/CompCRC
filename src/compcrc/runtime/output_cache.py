@@ -25,7 +25,7 @@ def output_identity(model, sample, adapter):
             "model_protocol": model_protocol(model.metadata),
             "backend": f"{type(model).__module__}.{type(model).__qualname__}",
             "record_identity": model.record_identity(sample, adapter),
-            "versions": dict(adapter.VERSIONS), "probability_source": PROBABILITY_SOURCE}
+            "versions": dict(adapter.VERSIONS), "probability_source": getattr(adapter, "PROBABILITY_SOURCE", PROBABILITY_SOURCE)}
 
 
 def validate_record(body, identity, sample, adapter):
@@ -45,7 +45,7 @@ def validate_record(body, identity, sample, adapter):
     result = evaluate_generation(
         adapter=adapter, sample=sample, raw_output=body["raw_output"], token_ids=ids,
         token_logprobs=probabilities, finish_reason=body["finish_reason"],
-        metadata=identity["record_identity"],
+        metadata=identity["record_identity"], protocol_evidence=body.get("protocol_evidence"),
     )
     if result.metadata != body:
         raise ValueError("Cached output metadata/labels/confidence do not match the current protocol")
