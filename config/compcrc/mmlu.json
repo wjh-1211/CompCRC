@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "config_version": "mmlu-protocol-v3",
+  "config_version": "mmlu-protocol-v3-choice-logits-v1",
   "dataset": "mmlu",
   "sources": {
     "train": {
@@ -24,11 +24,11 @@
   },
   "models_registry": "config/compcrc/model_registry.json",
   "versions": {
-    "adapter": "mmlu-v1",
-    "prompt": "mmlu-choice-prompt-v2",
+    "adapter": "mmlu-choice-logits-v1",
+    "prompt": "mmlu-question-answer-choice-v1",
     "evaluator": "multiple-choice-v1",
     "parser": "choice-parser-v2",
-    "confidence": "token-geometric-mean-v1"
+    "confidence": "restricted-next-letter-softmax-v1"
   },
   "generation": {
     "temperature": 0.1,

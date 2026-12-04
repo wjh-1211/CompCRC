@@ -117,7 +117,7 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
                 save_report()
                 print(f"[{layer}] 缓存命中 {hits}/{len(ids)}，待生成 {misses}，导入 {audit['imported']}。", flush=True)
                 outputs = []
-                finish_counts = {"eos": 0, "stop_string": 0, "length": 0}
+                finish_counts = {"choice": 0, "eos": 0, "stop_string": 0, "length": 0}
                 with ExitStack() as stack:
                     if misses:
                         print(f"[{layer}] 加载 {config.model_for(layer)[0]} ...", flush=True)

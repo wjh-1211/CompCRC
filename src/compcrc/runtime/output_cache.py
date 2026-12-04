@@ -16,7 +16,13 @@ MODEL_FIELDS = ("model", "layer", "model_identity", "dtype", "torch_version", "t
 
 
 def model_protocol(metadata):
-    return deepcopy({key: metadata[key] for key in MODEL_FIELDS})
+    if metadata.get("inference_protocol") == "mmlu-choice-logits-v1":
+        fields = ("model", "layer", "model_identity", "dtype", "torch_version",
+                  "transformers_version", "template", "chat_template_sha256",
+                  "enable_thinking", "chat_template_date", "inference_protocol")
+    else:
+        fields = MODEL_FIELDS
+    return deepcopy({key: metadata[key] for key in fields})
 
 
 def output_identity(model, sample, adapter):

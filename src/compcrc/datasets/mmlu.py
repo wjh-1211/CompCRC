@@ -4,16 +4,15 @@ import csv
 from pathlib import Path
 
 from . import Sample, make_sample, validate_unique
-from compcrc.scoring.confidence import CONFIDENCE_VERSION, geometric_confidence
 from compcrc.scoring.parsing import PARSER_VERSION, evaluate_choice
 
-ADAPTER_VERSION = "mmlu-v1"
-PROMPT_VERSION = "mmlu-choice-prompt-v2"
+ADAPTER_VERSION = "mmlu-choice-logits-v1"
+PROMPT_VERSION = "mmlu-question-answer-choice-v1"
 EVALUATOR_VERSION = "multiple-choice-v1"
 CHOICES = "ABCD"
 VERSIONS = {"adapter": ADAPTER_VERSION, "prompt": PROMPT_VERSION,
             "evaluator": EVALUATOR_VERSION, "parser": PARSER_VERSION,
-            "confidence": CONFIDENCE_VERSION}
+            "confidence": "restricted-next-letter-softmax-v1"}
 
 
 def load(path: str | Path, *, source_split: str) -> tuple[Sample, ...]:
@@ -46,26 +45,17 @@ def load(path: str | Path, *, source_split: str) -> tuple[Sample, ...]:
 
 
 def build_prompt(sample: Sample) -> str:
-    """Use the same explicit single-letter answer contract for all three models."""
+    """Score the immediate assistant letter after the model chat template."""
     if sample.dataset != "mmlu" or sample.prompt_version != PROMPT_VERSION:
         raise ValueError("MMLU prompt requires the matching dataset and prompt version")
-    question = sample.input_content["question"]
-    choices = sample.input_content["choices"]
-    instruction = (
-        "Answer the multiple-choice question. Reply with exactly one uppercase letter: A, B, C, or D. "
-        "Do not include explanations, option text, or Markdown formatting.\n\n"
-    )
-    return instruction + f"Question: {question}\n" + "".join(
-        f"{key}. {choices[key]}\n" for key in CHOICES
-    ) + "Reply with only the answer letter:"
+    content = sample.input_content
+    return (f"Question: {content['question']}\n" +
+            ''.join(f"{key}. {content['choices'][key]}\n" for key in CHOICES) + 'Answer:')
 
 
 def evaluate(raw_output: str, sample: Sample):
     return evaluate_choice(raw_output, sample.gold, choices=sample.input_content["choices"])
 
 
-def confidence(*, token_logprobs, parsed, complete: bool, probability_source: str):
-    return geometric_confidence(
-        token_logprobs=token_logprobs, parsed=parsed, complete=complete,
-        probability_source=probability_source,
-    )
+INFERENCE = "choice-logits"
+PROBABILITY_SOURCE = "transformers-restricted-choice-logits-v1"
