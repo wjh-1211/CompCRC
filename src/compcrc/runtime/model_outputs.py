@@ -7,7 +7,7 @@ from pathlib import Path
 
 from compcrc.execution.cascade import ModelOutput
 from compcrc.datasets import stable_hash
-from compcrc.runtime.gpu import plan_cuda_allocation
+from compcrc.runtime.gpu import plan_cuda_allocation, plan_local_model
 
 PROBABILITY_SOURCE = "transformers-raw-logits-log-softmax-v1"
 TEMPLATE = "tokenizer-chat-template-no-thinking-v1"
@@ -158,29 +158,30 @@ class LocalModel:
             per_gpu_limit_gib=self.runtime["gpu_memory_gib"],
             reserve_gib=self.runtime["gpu_reserve_gib"],
         )
+        placement = plan_local_model(
+            self.path, self.gpu_plan, cpu_memory_gib=self.runtime["cpu_memory_gib"],
+        )
+        self.gpu_plan.update(placement)
+        self.gpu_plan["cpu_offload_expected"] = placement["cpu_weight_gib"] > 0
+        self.gpu_plan["weight_bytes_by_device"] = {
+            str(device): size for device, size in placement["weight_bytes_by_device"].items()
+        }
         self.selected_gpus = self.gpu_plan["selected_gpu_indices"]
+        for gpu in self.gpu_plan["visible_gpus"]:
+            gpu["selected"] = gpu["index"] in self.selected_gpus
         self.metadata["gpu_allocation"] = self.gpu_plan
         snapshot = ", ".join(
             f"cuda:{gpu['index']} free={gpu['free_gib']:.2f}GiB budget={gpu['usable_gib']:.2f}GiB"
             for gpu in self.gpu_plan["visible_gpus"]
         )
         print(f"[{self.layer}] GPU 显存：{snapshot}", flush=True)
-        print(f"[{self.layer}] 自动分配 {self.selected_gpus}；权重约 "
+        print(f"[{self.layer}] 按层分配 {self.selected_gpus}；权重约 "
               f"{self.gpu_plan['model_weight_gib']:.2f}GiB；"
-              f"预计CPU卸载={self.gpu_plan['cpu_offload_expected']}", flush=True)
-        max_memory = {
-            **self.gpu_plan["max_memory"],
-            "cpu": f'{self.runtime["cpu_memory_gib"]}GiB',
-        }
-        if self.gpu_plan["cpu_offload_expected"]:
-            self.metadata["gpu_allocation"]["note"] = (
-                "Visible safe GPU capacity is below the model weight size; "
-                "the configured CPU memory budget will be used for offload."
-            )
+              f"预计CPU权重={self.gpu_plan['cpu_weight_gib']:.2f}GiB", flush=True)
         try:
             self.model = AutoModelForCausalLM.from_pretrained(
-                self.path, local_files_only=True, dtype=torch.bfloat16, device_map="auto",
-                max_memory=max_memory,
+                self.path, local_files_only=True, dtype=torch.bfloat16,
+                device_map=placement["device_map"],
                 attn_implementation="sdpa",
             ).eval()
             # Single-device Transformers models may not have hf_device_map.
