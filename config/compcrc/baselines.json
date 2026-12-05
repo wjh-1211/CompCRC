@@ -1,9 +1,18 @@
 {
-  "version": "aligned-baselines-no-training-v1",
+  "version": "aligned-baselines-no-training-v5",
   "development_pool": "D_cal",
   "design_fraction": 0.5,
-  "global_selection": "cost_capped_accuracy",
   "failure_fallback": "abstain",
   "frugal_scorer": "compcrc_native_confidence_no_training",
-  "max_depth": 3
+  "global_accuracy_tolerance": 0.02,
+  "global_selection": "min_cost_with_accuracy_tolerance",
+  "frugal_selection": "max_accuracy_under_budget",
+  "frugal_order": [
+    0,
+    1,
+    2
+  ],
+  "frugal_optimizer": "conditional_quantile_brute_nelder_mead",
+  "frugal_quantile_grid_size": 40,
+  "frugal_budget_fraction": 0.7
 }

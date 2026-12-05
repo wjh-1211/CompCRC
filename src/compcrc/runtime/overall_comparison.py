@@ -37,10 +37,15 @@ def load_baseline_reference(config, manifest, reference_run):
 
 def baseline_settings(config):
     settings = json.loads(config.path('config/compcrc/baselines.json').read_text())
-    expected = {'version': 'aligned-baselines-no-training-v1', 'development_pool': 'D_cal',
-                'design_fraction': .5, 'global_selection': 'cost_capped_accuracy',
-                'failure_fallback': 'abstain', 'frugal_scorer': 'compcrc_native_confidence_no_training',
-                'max_depth': 3}
+    expected = {
+        'version': 'aligned-baselines-no-training-v5', 'development_pool': 'D_cal',
+        'design_fraction': .5, 'failure_fallback': 'abstain',
+        'frugal_scorer': 'compcrc_native_confidence_no_training',
+        'global_accuracy_tolerance': .02, 'global_selection': 'min_cost_with_accuracy_tolerance',
+        'frugal_selection': 'max_accuracy_under_budget', 'frugal_order': [0, 1, 2],
+        'frugal_budget_fraction': .7,
+        'frugal_optimizer': 'conditional_quantile_brute_nelder_mead', 'frugal_quantile_grid_size': 40,
+    }
     if settings != expected:
         raise ValueError('Unsupported baseline protocol; update protocol implementation before changing settings')
     return settings
@@ -84,7 +89,7 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
         raise ValueError('Baseline model protocol must exactly match the CompCRC reference run')
     costs = CostModel.from_config(config)
     cap = config.values['allocator']['rho_max']
-    grid_size = config.values['threshold_search']['grid_size']
+    frugal_cap = cap * settings['frugal_budget_fraction']
     thresholds = reference['route_policy']['thresholds']
     notify(f'[RQ1] D_cal={len(ids)}; design={len(design_ids)}, cert={len(cert_ids)}; no D_route/D_rule access')
     if reference.get('rq1_protocol_note'):
@@ -92,10 +97,10 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
     design = output_source.get_subset('baseline_design', design_ids)
     design_reference = simulate_cascade(design, thresholds, costs, sample_ids=design_ids)
     global_policy, candidates = fit_global(design, costs, sample_ids=design_ids, alpha=alpha,
-                                          reference_cost=design_reference.average_cost, cost_ratio_cap=cap)
+                                          reference_cost=design_reference.average_cost, cost_ratio_cap=cap,
+                                          accuracy_tolerance=settings['global_accuracy_tolerance'])
     frugal_policy, search = fit_frugal(design, costs, sample_ids=design_ids,
-                                      reference_cost=design_reference.average_cost, cost_ratio_cap=cap,
-                                      grid_size=grid_size, max_depth=settings['max_depth'])
+                                      reference_cost=design_reference.average_cost, cost_ratio_cap=frugal_cap)
     frozen_global = stable_hash(global_policy)
     frozen_frugal = stable_hash(frugal_policy)
     check = None
@@ -199,7 +204,11 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
              'global_crc': {'policy': global_policy, 'policy_hash': frozen_global, 'candidates': candidates,
                             'certification': check, 'deployment_state': global_state},
              'frugalgpt': {'policy': frugal_policy, 'policy_hash': frozen_frugal, 'search': search,
-                          'training': 'none', 'reproduction': 'user_requested_no_training_style_adaptation'},
+                          'training': 'none', 'reproduction': 'user_requested_no_training_style_adaptation',
+                          'budget': {'base_cost_ratio_cap': cap,
+                                     'fraction': settings['frugal_budget_fraction'],
+                                     'effective_cost_ratio_cap': frugal_cap,
+                                     'selection_origin': 'user_selected_after_exploratory_Test_budget_scan'}},
              'deployment': {'candidate_id': None, 'candidate_hash': None},
              'test_metrics': {row['method']: row for row in rows}, 'test_stages': stages,
              'phase_order': list(output_source.access_log)}
