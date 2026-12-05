@@ -28,7 +28,8 @@ class RuleBuildResult:
 
 
 def build_rule_candidate(*, rule, outputs, sample_ids, costs, reference,
-                         grids, global_alpha, settings, search_settings, provenance, progress=None):
+                         grids, global_alpha, settings, search_settings, provenance, progress=None,
+                         objective='min_cost'):
     """Pure single-rule kernel; public pool entry binds inputs to D_alloc IDs."""
     ref_stats = allocation_stats(reference)
     if not ref_stats.valid:
@@ -47,7 +48,7 @@ def build_rule_candidate(*, rule, outputs, sample_ids, costs, reference,
                                              settings["eta"], rule, settings["p_floor"])
         search = joint_search(outputs, grids, costs, sample_ids=sample_ids,
                               local_budgets=allocation.local_budgets, global_budget=global_alpha,
-                              reference=reference, rho_max=settings["rho_max"])
+                              reference=reference, rho_max=settings["rho_max"], objective=objective)
         if progress:
             progress(f'{label}：搜索完成，可行组合 {search.feasible_count}/{search.enumerated_count}')
         row = {"phase": phase, "p_input": p, "e_ref": e_ref,
@@ -85,13 +86,18 @@ def build_rule_candidate(*, rule, outputs, sample_ids, costs, reference,
              "reference_stats": asdict(ref_stats), "final_stats": asdict(stats),
              "allocation": asdict(allocation), "history": history, "provenance": provenance,
              "method_difference": "e_ref fixed; final flow mismatch/non-convergence does not invalidate feasibility"}
+    if objective == 'max_accuracy':
+        audit['objective'] = 'max_accuracy_then_min_cost_then_threshold_tuple'
     return RuleBuildResult(FrozenCandidate(rule, search.thresholds, allocation.local_budgets,
                                           global_alpha, canonical_json(audit)), None, canonical_json(history))
 
 
-def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config, global_alpha, route_thresholds=None, progress=None):
+def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config, global_alpha, route_thresholds=None, progress=None,
+                         objective='min_cost'):
     """Accept exactly manifest D_alloc; no other split outputs are accepted."""
     global_alpha = _unit_interval(global_alpha, "global_alpha")
+    if objective not in {'min_cost', 'max_accuracy'}:
+        raise ValueError('Unknown candidate construction objective')
     ids = tuple(sample_ids)
     expected = tuple(manifest.splits["D_alloc"])
     if len(ids) != len(set(ids)) or len(ids) != len(expected) or set(ids) != set(expected):
@@ -138,6 +144,8 @@ def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config,
         provenance.update(variant="route_gated_experimental", route_thresholds=route_thresholds,
                           confidence_protocol="raw_equals_crc_token_confidence",
                           effective_threshold_rule="max(route_threshold, crc_threshold)")
+    if objective == 'max_accuracy':
+        provenance['objective'] = 'max_accuracy_then_min_cost_then_threshold_tuple'
     candidates, excluded = [], []
     for rule_index, rule in enumerate(RULES, 1):
         if progress:
@@ -145,7 +153,8 @@ def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config,
         rule_progress = (lambda message: progress(f'[alloc rule {rule_index}/{len(RULES)}: {rule}] {message}')) if progress else None
         result = build_rule_candidate(rule=rule, outputs=stages, sample_ids=expected, costs=costs,
                                       reference=reference, grids=grids, global_alpha=global_alpha,
-                                      settings=settings, search_settings=search_settings, provenance=provenance, progress=rule_progress)
+                                      settings=settings, search_settings=search_settings, provenance=provenance,
+                                      progress=rule_progress, objective=objective)
         if progress:
             progress(f'[alloc rule {rule_index}/{len(RULES)}: {rule}] ' +
                      ('完成：保留有效候选' if result.candidate is not None else f'排除：{result.reason}'))

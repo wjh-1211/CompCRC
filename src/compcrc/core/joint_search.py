@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import fsum
 
 from compcrc.core.routing import _three
-from compcrc.core.screening import screen_candidate, validate_budgets
+from compcrc.core.screening import validate_budgets
 from compcrc.core.stage import _threshold, _vector
 from compcrc.execution.simulation import SimulationResult, simulate_cascade
 
@@ -20,7 +20,9 @@ class JointSearchResult:
 
 
 def joint_search(outputs, grids, costs, *, sample_ids, local_budgets,
-                 global_budget, reference, rho_max) -> JointSearchResult:
+                 global_budget, reference, rho_max, objective='min_cost') -> JointSearchResult:
+    if objective not in {'min_cost', 'max_accuracy'}:
+        raise ValueError('Unknown joint search objective')
     budgets, alpha = validate_budgets(local_budgets, global_budget)
     grids = tuple(tuple(sorted(set(_threshold(v, "grid threshold")
                                   for v in _vector(grid, "grid"))))
@@ -82,7 +84,8 @@ def joint_search(outputs, grids, costs, *, sample_ids, local_budgets,
                     continue
                 feasible += 1
                 ts = (t1, t2, t3)
-                candidate_key = (average_cost, ts)
+                candidate_key = ((average_cost, ts) if objective == 'min_cost'
+                                 else (-float(accuracies[j]), average_cost, ts))
                 if key is None or candidate_key < key:
                     key, thresholds = candidate_key, ts
     selected = (simulate_cascade(outputs, thresholds, costs, sample_ids=sample_ids)

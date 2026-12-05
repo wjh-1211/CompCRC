@@ -126,7 +126,7 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
     notify(f'[CompCRC][部署] {decision.state}')
     if pool.to_dict()['pool_hash'] != pool_hash:
         raise ValueError('Frozen pool changed during selection/certification')
-    from compcrc.baselines.route_gated import METHOD, prepare_route_gated, simulate_route_gated
+    from compcrc.baselines.route_gated import METHOD, compare_route_gates, prepare_route_gated, simulate_route_gated
     gated_candidate, gated_decision, gated_audit = prepare_route_gated(
         config=config, manifest=manifest, route=route, costs=costs,
         get_outputs=get_outputs, global_alpha=global_alpha, progress=progress)
@@ -136,6 +136,11 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
     deployed = simulate_deployment(decision, candidate, test_outputs, costs, sample_ids=manifest.splits['Test'])
     gated = simulate_route_gated(gated_candidate, gated_decision, test_outputs, costs,
                                   sample_ids=manifest.splits['Test'], route_thresholds=route.thresholds)
+    gated_audit['gate_activity'] = compare_route_gates(
+        gated_candidate, gated_decision, route.thresholds, reference, gated)
+    notify(f'[Route-Gated][Test诊断] {gated_audit["gate_activity"]["interpretation"]}；'
+           f'相对Route-only路由变化 {gated_audit["gate_activity"]["changed_route_count"]}题，'
+           f'答案变化 {gated_audit["gate_activity"]["changed_answer_count"]}题')
     methods = (('Route-only', reference, 'route_only'),
                ('CompCRC', deployed, decision.state), (METHOD, gated, gated_decision.state))
     notify('[Test] 三方法评估完成，开始汇总与保存结果')

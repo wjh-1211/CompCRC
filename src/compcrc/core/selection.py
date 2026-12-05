@@ -34,10 +34,12 @@ class SelectionResult:
         return cls('no_candidate', None, None, split_hash, '', (), tuple(rule_order))
 
 
-def select_candidate(pool, *, manifest, outputs, costs, rule_order):
-    """Consume only D_rule in manifest order; exact CEI ties use rule then ID."""
+def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='cei'):
+    """Select on D_rule only, using the method's preassigned objective."""
     from dataclasses import asdict
     import json
+    if objective not in {'cei', 'accuracy'}:
+        raise ValueError('Unknown candidate selection objective')
     order = tuple(rule_order)
     if len(order) != len(RULES) or set(order) != set(RULES):
         raise ValueError("Selection rule_order must contain each allocation rule exactly once")
@@ -55,7 +57,8 @@ def select_candidate(pool, *, manifest, outputs, costs, rule_order):
         result = simulate_cascade(stages, candidate.thresholds, costs, sample_ids=ids)
         scores.append((candidate, result.accuracy, result.average_cost,
                        result.average_cost / result.accuracy if result.accuracy else inf))
-    scores.sort(key=lambda row: (row[3], order.index(row[0].rule), row[0].candidate_id))
+    scores.sort(key=lambda row: ((row[3],) if objective == 'cei' else (-row[1], row[2]))
+                + (order.index(row[0].rule), row[0].candidate_id))
     ranking = tuple(SelectionScore(c.candidate_id, c.candidate_hash, c.rule, accuracy,
                                    cost, cei, rank)
                     for rank, (c, accuracy, cost, cei) in enumerate(scores, 1))
