@@ -6,7 +6,7 @@ import re
 import shutil
 
 from compcrc.datasets import stable_hash
-from compcrc.runtime.reporting import csv_text, json_text, render_summary
+from compcrc.runtime.reporting import csv_text, json_text, render_summary, rq1_table_rows
 
 
 def validate_run_id(run_id):
@@ -34,6 +34,10 @@ def save_artifacts(root, *, dataset, experiment, run_id, audit, main_rows, certi
                                     for row in ({**links, **q} for q in queries)),
             'summary.md': render_summary(main_rows, certification_rows),
         }
+        if experiment == 'rq1':
+            table = rq1_table_rows(main_rows)
+            content['rq1_table.csv'] = csv_text(table)
+            content['rq1_table.json'] = json_text({'links': links, 'rows': table})
         for name, value in content.items():
             (path / name).write_text(value, encoding='utf-8')
         index = {'version': 'compcrc-artifacts-v1', 'links': links,

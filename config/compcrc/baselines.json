@@ -1,0 +1,9 @@
+{
+  "version": "aligned-baselines-no-training-v1",
+  "development_pool": "D_cal",
+  "design_fraction": 0.5,
+  "global_selection": "cost_capped_accuracy",
+  "failure_fallback": "abstain",
+  "frugal_scorer": "compcrc_native_confidence_no_training",
+  "max_depth": 3
+}

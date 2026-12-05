@@ -26,8 +26,9 @@ class OfflineOutputs:
         if not isinstance(model_protocol, dict) or not model_protocol:
             raise ValueError('Explicit model protocol metadata is required')
         expected = {sid for name in LEAVES for sid in manifest.splits[name]}
-        if set(records) != expected:
-            raise ValueError('Offline outputs must cover exactly this manifest, with no missing/extra IDs')
+        baseline_expected = {sid for name in ('D_alloc', 'D1', 'D2', 'D3', 'Test') for sid in manifest.splits[name]}
+        if set(records) not in (expected, baseline_expected):
+            raise ValueError('Offline outputs must cover exactly the full manifest or D_cal plus Test')
         self.manifest = manifest
         self.config_hash = config.config_hash
         self.records = records
@@ -37,11 +38,20 @@ class OfflineOutputs:
         self.adapter = None
 
     def get(self, name):
-        from compcrc.execution.cascade import ModelOutput
         if name not in LEAVES:
             raise ValueError('Only leaf split outputs may be consumed')
+        return self.get_subset(name, self.manifest.splits[name])
+
+    def get_subset(self, name, sample_ids):
+        from compcrc.execution.cascade import ModelOutput
+        ids = tuple(sample_ids)
+        if (not ids or len(ids) != len(set(ids))
+                or not set(ids) <= set(self.manifest.splits['D_cal'])
+                and not (name in LEAVES and ids == tuple(self.manifest.splits[name]))):
+            raise ValueError('Custom output subsets must belong to D_cal')
+        if any(sid not in self.records for sid in ids):
+            raise ValueError(f'Output export does not contain requested {name}')
         self.access_log.append(name)
-        ids = self.manifest.splits[name]
         if any(len(self.records[sid]) != 3 for sid in ids):
             raise ValueError(f'{name} requires exactly three model outputs per sample')
         try:

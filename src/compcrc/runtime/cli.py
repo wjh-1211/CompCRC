@@ -7,9 +7,10 @@ import uuid
 
 def run_dataset(dataset_name, argv=None):
     parser = argparse.ArgumentParser(description=f'{dataset_name}: CompCRC standard validation')
-    parser.add_argument('--experiment', default='standard', help='standard; RQ commands await their EXP tasks')
+    parser.add_argument('--experiment', default='standard', help='standard or rq1; RQ2–4 await their EXP tasks')
     parser.add_argument('--config', help=f'default: config/compcrc/{dataset_name}.json')
     parser.add_argument('--manifest', help='existing manifest; omitted for a new seeded split')
+    parser.add_argument('--reference-run', help='rq1: existing CompCRC standard artifact directory (same config/manifest)')
     parser.add_argument('--outputs', help='explicit offline export; omitted to use local models/shared cache')
     parser.add_argument('--runtime', default='config/compcrc/local_runtime.json', help='GPU/CPU memory budgets')
     parser.add_argument('--cache-only', action='store_true', help='validate shared cache; never load model weights or generate')
@@ -25,11 +26,17 @@ def run_dataset(dataset_name, argv=None):
         from compcrc.runtime.pipeline import OfflineOutputs, run_standard
         from compcrc.runtime.reporting import render_summary
         from compcrc.runtime.artifacts import validate_run_id
-        if args.experiment != 'standard':
+        if args.experiment not in ('standard', 'rq1'):
             raise NotImplementedError(f'Experiment {args.experiment!r} is not ready; use standard')
+        if args.experiment == 'rq1' and (not args.manifest or not args.reference_run):
+            raise ValueError('rq1 requires --manifest and --reference-run from the same CompCRC run')
+        if args.experiment == 'standard' and args.reference_run:
+            raise ValueError('--reference-run is only used by rq1')
         if args.outputs and (args.cache_only or args.prepare_only):
             raise ValueError('--outputs cannot be combined with --cache-only/--prepare-only')
         _unit_interval(args.alpha, 'alpha')
+        if args.experiment == 'rq1' and args.alpha != .45:
+            raise ValueError('RQ1 uses alpha=0.45; budget sweeps belong to RQ4')
         run_id = args.run_id or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
         validate_run_id(run_id)
         adapter = get_adapter(dataset_name)
@@ -55,17 +62,27 @@ def run_dataset(dataset_name, argv=None):
         if manifest.dataset != dataset_name or manifest.sizes != sizes or manifest.seed != config.values['splits']['seed']:
             raise ValueError('Manifest dataset/counts/seed do not match selected config')
         samples = {s.sample_id: s for s in (*pool, *test_pool)}
+        if args.experiment == 'rq1':
+            from compcrc.runtime.overall_comparison import load_baseline_reference, baseline_settings
+            load_baseline_reference(config, manifest, args.reference_run)
+            baseline_settings(config)
         if args.outputs:
             source = OfflineOutputs.load(args.outputs, manifest=manifest, config=config)
             source.samples, source.adapter = samples, adapter
-            result = run_standard(config=config, manifest=manifest, output_source=source,
+            runner = run_standard
+            extra = {}
+            if args.experiment == 'rq1':
+                from compcrc.runtime.overall_comparison import run_rq1
+                runner, extra = run_rq1, {'reference_run': args.reference_run}
+            result = runner(**extra, config=config, manifest=manifest, output_source=source,
                                   global_alpha=args.alpha, run_id=run_id,
                                   progress=lambda message: print(message, flush=True))
         else:
             from compcrc.runtime.local_standard import run_local_standard
             result = run_local_standard(config=config, manifest=manifest, samples=samples,
                                         runtime=runtime, global_alpha=args.alpha, run_id=run_id,
-                                        cache_only=args.cache_only, prepare_only=args.prepare_only)
+                                        cache_only=args.cache_only, prepare_only=args.prepare_only,
+                                        experiment=args.experiment, reference_run=args.reference_run)
         if 'main_rows' in result:
             print(render_summary(result['main_rows'], result['certification_rows']), end='')
             print(f"Artifacts: {result['path']}")

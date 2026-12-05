@@ -33,7 +33,8 @@ def load_runtime(config, path='config/compcrc/local_runtime.json'):
 
 
 def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_id,
-                       cache_only=False, prepare_only=False, model_factory=LocalModel):
+                       cache_only=False, prepare_only=False, model_factory=LocalModel,
+                       experiment='standard', reference_run=None):
     """All samples are fixed before any cache access; cache-only never enters a model.
 
     Real generation is explicit offline three-stage preparation. Report policy
@@ -51,7 +52,20 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
             or runtime['chat_template'] != config.values['generation']['chat_template']):
         raise ValueError('Runtime generation seed/template must match experiment config')
     adapter = get_adapter(config.dataset, versions=config.values['versions'])
-    ids = tuple(sid for name in LEAVES for sid in manifest.splits[name])
+    runner = run_standard
+    extra = {}
+    leaves = LEAVES
+    if experiment == 'rq1':
+        if global_alpha != .45:
+            raise ValueError('RQ1 uses alpha=0.45; budget sweeps belong to RQ4')
+        from compcrc.runtime.overall_comparison import run_rq1, load_baseline_reference, baseline_settings
+        load_baseline_reference(config, manifest, reference_run)
+        baseline_settings(config)
+        runner, extra = run_rq1, {'reference_run': reference_run}
+        leaves = ('D_alloc', 'D1', 'D2', 'D3', 'Test')
+    elif experiment != 'standard':
+        raise ValueError('Unsupported local experiment')
+    ids = tuple(sid for name in leaves for sid in manifest.splits[name])
     if any(sid not in samples for sid in ids):
         raise ValueError('Selected manifest sample missing from source pool')
     if manifest.dataset != config.dataset:
@@ -59,7 +73,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
     for layer in LAYERS:
         if not config.model_for(layer)[1].is_dir():
             raise FileNotFoundError(f'Registered {layer} model directory is missing')
-    if (config.output_root() / config.dataset / 'standard' / run_id).exists():
+    if (config.output_root() / config.dataset / experiment / run_id).exists():
         raise FileExistsError(f'Result run already exists: {run_id}')
     # Preparation and failure diagnostics survive inference interrupts, separately
     # from the final atomic algorithm artifacts directory.
@@ -69,7 +83,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
     (directory / 'config.json').write_text(json_text(config.values), encoding='utf-8')
     started = time.monotonic()
     report = {'status': 'RUNNING', 'run_id': run_id, 'dataset': config.dataset,
-              'config_hash': config.config_hash, 'manifest_hash': manifest.manifest_hash,
+              'experiment': experiment, 'config_hash': config.config_hash, 'manifest_hash': manifest.manifest_hash,
               'sample_counts': manifest.sizes.as_dict(), 'runtime': runtime,
               'execution_mode': 'offline_three_stage_precomputation_then_frozen_simulation',
               'cache_only': cache_only, 'models': [], 'missing_outputs': [],
@@ -91,7 +105,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
     records = {sid: [None] * 3 for sid in ids}
     protocols = []
     split_positions = {sid: (name, i, len(manifest.splits[name]))
-                       for name in LEAVES for i, sid in enumerate(manifest.splits[name], 1)}
+                       for name in leaves for i, sid in enumerate(manifest.splits[name], 1)}
     try:
         with (directory / 'generations.jsonl').open('w', encoding='utf-8') as stream:
             for k, layer in enumerate(LAYERS):
@@ -100,7 +114,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
                     model.prepare()
                     protocols.append(model_protocol(model.metadata))
                     identities, cached, split_counts = [], [], {}
-                    for name in LEAVES:
+                    for name in leaves:
                         split_ids = manifest.splits[name]
                         print(f'[{layer}][{name}] 开始核验缓存：{len(split_ids)}题', flush=True)
                         hits = 0
@@ -180,8 +194,8 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
         save()
         if prepare_only:
             return {'preparation_path': directory, 'report': report}
-        print('预测准备完成，开始 Route-only校准 → CompCRC及Route-Gated独立构建/选择/检查 → 部署 → Test', flush=True)
-        result = run_standard(config=config, manifest=manifest, output_source=source,
+        print(f'预测准备完成，开始 {experiment} 冻结策略评估', flush=True)
+        result = runner(**extra, config=config, manifest=manifest, output_source=source,
                               global_alpha=global_alpha, run_id=run_id,
                               progress=lambda message: print(message, flush=True))
         report['result_path'] = str(result['path'])
