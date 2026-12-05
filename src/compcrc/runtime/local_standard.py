@@ -77,7 +77,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
               'uses_real_model_outputs': model_factory is LocalModel,
               'paper_reproduction': False,
               'protocol_note': 'Explicit local validation seed/template; historical paper protocol not recovered',
-              'cost_note': 'Policy costs use frozen reference API units; generation time/GPU billing are separate'}
+              'cost_note': 'Policy costs use frozen reference API units per reached layer including its confidence protocol; actual token/GPU billing and verifier forward counts are separate'}
 
     def save():
         report['elapsed_seconds'] = round(time.monotonic() - started, 3)
@@ -86,7 +86,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
         temp.replace(directory / 'report.json')
 
     save()
-    print(f'MMLU真实验证准备：{len(ids)}题 × 3层；报告：{directory}', flush=True)
+    print(f'{config.dataset}真实验证准备：{len(ids)}题 × 3层；报告：{directory}', flush=True)
     cache = OutputCache(config.path('cache/compcrc'))
     records = {sid: [None] * 3 for sid in ids}
     protocols = []
@@ -118,7 +118,8 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
                     missing = [sid for sid, value in zip(ids, cached) if value is None]
                     info = {**model.metadata, 'cache_hits': len(ids) - len(missing),
                             'cache_misses': len(missing), 'generated_count': 0, 'splits': split_counts, 'weights_loaded': False,
-                            'parse_failures': 0, 'zero_confidence': 0, 'finish_counts': {}}
+                            'parse_failures': 0, 'zero_confidence': 0, 'finish_counts': {},
+                            'new_verifier_forwards': 0, 'protocol_verifier_forwards': 0}
                     report['models'].append(info)
                     report['cache_hits'] += info['cache_hits']
                     print(f'[{layer}] 缓存命中 {info["cache_hits"]}/{len(ids)}，缺失 {len(missing)}', flush=True)
@@ -144,10 +145,12 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
                         if not hit:
                             value = model.generate(samples[sid], adapter)
                             cache.put(identity, value, samples[sid], adapter)
+                            info['new_verifier_forwards'] += int(value.metadata.get('protocol_evidence') is not None and adapter.VERSIONS['adapter'] == 'gsm8k-v1')
                             info['generated_count'] += 1
                             split_counts[name]['generated_count'] += 1
                             report['precompute_calls'] += 1
                             report['real_model_inference'] = model_factory is LocalModel
+                        info['protocol_verifier_forwards'] += int(value.metadata.get('protocol_evidence') is not None and adapter.VERSIONS['adapter'] == 'gsm8k-v1')
                         records[sid][k] = asdict(value.output)
                         finish = value.metadata['finish_reason']
                         info['finish_counts'][finish] = info['finish_counts'].get(finish, 0) + 1

@@ -77,9 +77,8 @@ def get_adapter(dataset: str, *, versions: Mapping[str, str] | None = None):
     """Import only the requested concrete adapter; no data/model I/O at import."""
     if dataset not in DATASET_NAMES:
         raise ValueError(f"Unknown dataset: {dataset!r}")
-    if dataset == "mmlu":
-        from . import mmlu
-        if versions is not None and dict(versions) != mmlu.VERSIONS:
-            raise ValueError("Configured versions do not match the implemented MMLU adapter/prompt/evaluator/parser/confidence")
-        return mmlu
-    raise NotImplementedError(f"Dataset adapter {dataset!r} is not ready; scheduled in CMP-G")
+    from importlib import import_module
+    adapter = import_module(f"{__name__}.{dataset}")
+    if versions is not None and dict(versions) != adapter.VERSIONS:
+        raise ValueError(f"Configured versions do not match the implemented {dataset} adapter/prompt/evaluator/parser/confidence")
+    return adapter

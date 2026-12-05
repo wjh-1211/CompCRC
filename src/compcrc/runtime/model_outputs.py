@@ -11,6 +11,8 @@ from compcrc.runtime.gpu import plan_cuda_allocation, plan_local_model
 
 PROBABILITY_SOURCE = "transformers-raw-logits-log-softmax-v1"
 TEMPLATE = "tokenizer-chat-template-no-thinking-v1"
+# Freeze the original validation protocol's date. Llama's default template
+# otherwise inserts wall-clock time, changing both prompts and cache keys daily.
 TEMPLATE_DATE = "03 Dec 2026"
 
 
@@ -22,30 +24,31 @@ class GeneratedOutput:
 
 def evaluate_generation(*, adapter, sample, raw_output, token_ids, token_logprobs,
                         finish_reason, metadata, protocol_evidence=None):
-    """Evaluate a generation record or an MMLU restricted-choice score."""
+    """Keep missing probabilities distinct from parse failure and length stops."""
     if not token_ids or len(token_ids) != len(token_logprobs):
         raise ValueError("Generated tokens require one raw log probability each")
     if finish_reason not in {"eos", "stop_string", "length", "choice"}:
         raise ValueError("Unknown generation completion status")
     evaluation = adapter.evaluate(raw_output, sample)
-    choice_protocol = getattr(adapter, "INFERENCE", None) == "choice-logits"
-    if choice_protocol:
-        if finish_reason != "choice":
-            raise ValueError("Choice-logits adapter requires next-position choice scoring")
+    protocol = getattr(adapter, 'INFERENCE', None)
+    if protocol:
         from .answer_protocols import protocol_confidence
         confidence = protocol_confidence(adapter, sample, raw_output, evaluation.parsed,
-                                         finish_reason != "length", protocol_evidence,
+                                         finish_reason != 'length', protocol_evidence,
                                          list(token_ids), list(token_logprobs), finish_reason)
-        extra = {"protocol_evidence": protocol_evidence,
-                 "completion_calls": 0, "scoring_forward_calls": 1, "verifier_forward_calls": 0}
     else:
-        if finish_reason == "choice":
-            raise ValueError("This adapter requires free generation")
+        if finish_reason == 'choice':
+            raise ValueError('This adapter requires free generation')
         confidence = adapter.confidence(
             token_logprobs=token_logprobs, parsed=evaluation.parsed,
             complete=finish_reason != "length", probability_source=PROBABILITY_SOURCE,
         )
-        extra = {}
+    extra = {} if not protocol else {
+        'protocol_evidence': protocol_evidence,
+        'completion_calls': int(protocol == 'generate-verifier-ab'),
+        'scoring_forward_calls': int(protocol_evidence is not None),
+        'verifier_forward_calls': int(protocol == 'generate-verifier-ab' and protocol_evidence is not None),
+    }
     if not confidence.protocol_satisfied:
         raise ValueError(f"Unusable generated probabilities: {confidence.status}")
     return GeneratedOutput(
@@ -55,9 +58,8 @@ def evaluate_generation(*, adapter, sample, raw_output, token_ids, token_logprob
          "confidence": confidence.score, "confidence_status": confidence.status,
          "finish_reason": finish_reason, "complete": finish_reason != "length",
          "token_ids": list(token_ids), "token_logprobs": list(token_logprobs),
-         "probability_source": (getattr(adapter, "PROBABILITY_SOURCE", PROBABILITY_SOURCE)
-                                if choice_protocol else PROBABILITY_SOURCE),
-         "token_scope": ("restricted next-letter distribution; prompt excluded" if choice_protocol
+         "probability_source": getattr(adapter, "PROBABILITY_SOURCE", PROBABILITY_SOURCE),
+         "token_scope": ("restricted next-letter distribution; prompt excluded" if protocol == "choice-logits"
                          else "all generated tokens including terminal EOS; prompt excluded"),
          "versions": adapter.VERSIONS},
     )
@@ -98,7 +100,8 @@ class LocalModel:
 
     def __init__(self, config, layer, runtime):
         self.config, self.layer, self.runtime = config, layer, runtime
-        self.inference_protocol = "mmlu-choice-logits-v1" if config.dataset == "mmlu" else "generation"
+        self.inference_protocol = ("mmlu-choice-logits-v1"
+                                   if config.dataset == "mmlu" else "generation")
         self.model = self.tokenizer = None
         self.gpu_plan = None
 
@@ -119,7 +122,8 @@ class LocalModel:
         if not self.tokenizer.chat_template:
             raise ValueError(f"Registered model has no chat template: {self.name}")
         if self.inference_protocol == "mmlu-choice-logits-v1":
-            self.eos_ids, self.generation = [], None
+            self.eos_ids = []
+            self.generation = None
         else:
             eos = GenerationConfig.from_pretrained(self.path, local_files_only=True).eos_token_id
             if eos is None:
@@ -141,11 +145,10 @@ class LocalModel:
             "dtype": "bfloat16", "torch_version": torch.__version__,
             "transformers_version": transformers.__version__, "template": TEMPLATE,
             "chat_template_sha256": stable_hash(self.tokenizer.chat_template),
-            "enable_thinking": False,
+            "enable_thinking": False, "chat_template_date": TEMPLATE_DATE,
         }
         if self.inference_protocol == "mmlu-choice-logits-v1":
-            self.metadata.update({"inference_protocol": self.inference_protocol,
-                                  "chat_template_date": TEMPLATE_DATE})
+            self.metadata["inference_protocol"] = self.inference_protocol
         else:
             self.metadata.update({
                 "generation": self.generation.to_dict(),
@@ -155,10 +158,11 @@ class LocalModel:
         return self
 
     def render_prompt(self, prompt):
-        arguments = {"tokenize": False, "add_generation_prompt": True, "enable_thinking": False}
-        if self.inference_protocol == "mmlu-choice-logits-v1":
-            arguments["date_string"] = TEMPLATE_DATE
-        return self.tokenizer.apply_chat_template([{"role": "user", "content": prompt}], **arguments)
+        return self.tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}], tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+            date_string=TEMPLATE_DATE,
+        )
 
     def record_identity(self, sample, adapter):
         prompt = adapter.build_prompt(sample)
@@ -244,8 +248,8 @@ class LocalModel:
         with torch.inference_mode():
             output = self.model(**inputs)
             logits = output.logits[0, -1].float()
-            selected = {letter: float(logits[token_id].item()) for letter, token_id in ids.items()}
-        return {"prompt_hash": stable_hash(prompt), "token_ids": ids, "logits": selected}
+            selected = {k: float(logits[v].item()) for k, v in ids.items()}
+        return {'prompt_hash': stable_hash(prompt), 'token_ids': ids, 'logits': selected}
 
     def generate(self, sample, adapter):
         import torch
@@ -253,17 +257,15 @@ class LocalModel:
 
         prompt = adapter.build_prompt(sample)
         rendered = self.render_prompt(prompt)
-        if getattr(adapter, "INFERENCE", None) == "choice-logits":
+        if getattr(adapter, 'INFERENCE', None) == 'choice-logits':
             import math
             from .answer_protocols import restricted_probabilities
-            evidence = self.score_letters(prompt, "ABCD", rendered=rendered)
-            probabilities = restricted_probabilities(evidence["logits"], "ABCD")
-            answer = max(probabilities, key=probabilities.get)
-            return evaluate_generation(
-                adapter=adapter, sample=sample, raw_output=answer,
-                token_ids=[evidence["token_ids"][answer]],
-                token_logprobs=[math.log(probabilities[answer])], finish_reason="choice",
-                metadata=self.record_identity(sample, adapter), protocol_evidence=evidence)
+            evidence = self.score_letters(prompt, 'ABCD', rendered=rendered)
+            probs = restricted_probabilities(evidence['logits'], 'ABCD')
+            answer = max(probs, key=probs.get)
+            return evaluate_generation(adapter=adapter, sample=sample, raw_output=answer,
+                token_ids=[evidence['token_ids'][answer]], token_logprobs=[math.log(probs[answer])],
+                finish_reason='choice', metadata=self.record_identity(sample, adapter), protocol_evidence=evidence)
         inputs = self.tokenizer(rendered, add_special_tokens=False, return_tensors="pt").to(self.device)
         seed = int(stable_hash([self.runtime["generation_seed"], sample.sample_id, self.layer])[:8], 16)
         set_seed(seed)
@@ -281,14 +283,18 @@ class LocalModel:
         stop_positions = [raw.index(stop) for stop in stops if stop and stop in raw]
         finish = "stop_string" if stop_positions else "eos" if ids and ids[-1] in self.eos_ids else "length"
         # Keep raw text including the matched stop string for an auditable record.
+        del generated, inputs
+        evidence = None
+        if (getattr(adapter, 'INFERENCE', None) == 'generate-verifier-ab'
+                and finish != 'length' and adapter.evaluate(raw, sample).parsed.answer is not None):
+            evidence = self.score_letters(adapter.verifier_prompt(sample, raw), 'AB')
         result = evaluate_generation(
             adapter=adapter, sample=sample, raw_output=raw, token_ids=ids,
-            token_logprobs=logprobs, finish_reason=finish,
+            token_logprobs=logprobs, finish_reason=finish, protocol_evidence=evidence,
             metadata={"model_identity_hash": self.identity["identity_hash"],
                       "prompt_hash": stable_hash(prompt), "rendered_prompt_hash": stable_hash(rendered),
                       "effective_seed": seed},
         )
-        del generated, inputs
         return result
 
     def __exit__(self, *args):

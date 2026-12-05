@@ -1,11 +1,12 @@
 """CMP-F full-size local-generation integration using an explicit synthetic backend.
 
-Real MMLU sources, production 25-point search, real shared cache/pipeline.
+Real dataset sources, production 25-point search, real shared cache/pipeline.
 No user weight loading or model inference. Temporary outputs/cache are removed.
 """
 
 from contextlib import redirect_stdout
 from dataclasses import replace
+import argparse
 import copy
 import io
 import json
@@ -50,21 +51,49 @@ class SyntheticModel:
     def generate(self, sample, adapter):
         type(self).generations += 1
         score = (int(stable_hash([sample.sample_id, self.layer])[:8], 16) % 999 + 1) / 1000
-        return evaluate_generation(adapter=adapter, sample=sample, raw_output=str(sample.gold),
-                                   token_ids=[1], token_logprobs=[math.log(score)], finish_reason='eos',
-                                   metadata=self.record_identity(sample, adapter))
+        raw, finish, evidence = str(sample.gold), 'eos', None
+        ids, logprobs = [1], [math.log(score)]
+        if sample.dataset == 'mmlu':
+            from compcrc.runtime.answer_protocols import restricted_probabilities
+            score = .25 + .75 * score
+            evidence = {'prompt_hash': stable_hash(adapter.build_prompt(sample)),
+                        'token_ids': dict(zip('ABCD', range(1, 5))),
+                        'logits': {key: math.log(score if key == sample.gold else (1-score)/3)
+                                   for key in 'ABCD'}}
+            probabilities = restricted_probabilities(evidence['logits'], 'ABCD')
+            ids, logprobs, finish = [evidence['token_ids'][raw]], [math.log(probabilities[raw])], 'choice'
+        elif sample.dataset == 'gsm8k':
+            raw = 'Synthetic calculation.\n#### ' + str(sample.gold)
+            evidence = {'prompt_hash': stable_hash(adapter.verifier_prompt(sample, raw)),
+                        'token_ids': {'A': 1, 'B': 2},
+                        'logits': {'A': math.log(score), 'B': math.log(1-score)}}
+        elif sample.dataset == 'hellaswag':
+            from compcrc.runtime.answer_protocols import restricted_probabilities
+            score = .25 + .75 * score
+            evidence = {'prompt_hash': stable_hash(adapter.build_prompt(sample)),
+                        'token_ids': dict(zip('ABCD', range(1,5))),
+                        'logits': {k: math.log(score if k == sample.gold else (1-score)/3) for k in 'ABCD'}}
+            probabilities = restricted_probabilities(evidence['logits'], 'ABCD')
+            ids, logprobs, finish = [evidence['token_ids'][raw]], [math.log(probabilities[raw])], 'choice'
+        return evaluate_generation(adapter=adapter, sample=sample, raw_output=raw,
+                                   token_ids=ids, token_logprobs=logprobs, finish_reason=finish,
+                                   metadata=self.record_identity(sample, adapter), protocol_evidence=evidence)
 
     def __exit__(self, *args):
         pass
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=("mmlu", "gsm8k", "hellaswag"), default="mmlu")
+    dataset = parser.parse_args().dataset
     started = time.monotonic()
-    base = load_config('mmlu', 'config/compcrc/mmlu_local.json', verify_sources=True)
+    base = load_config(dataset, 'config/compcrc/mmlu_local.json' if dataset == 'mmlu' else None, verify_sources=True)
     runtime = load_runtime(base)
-    adapter = get_adapter('mmlu', versions=base.values['versions'])
+    adapter = get_adapter(dataset, versions=base.values['versions'])
     pool = adapter.load(base.source_path('train'), source_split='train')
-    test = adapter.load(base.source_path('test'), source_split='test')
+    test_name = base.values['splits']['test_source']
+    test = adapter.load(base.source_path(test_name), source_split=test_name)
     manifest = DataSplitter(SplitSizes.from_config(base), seed=base.values['splits']['seed']).split(pool, test)
     samples = {s.sample_id: s for s in (*pool, *test)}
     assert base.values['threshold_search']['grid_size'] == 25
@@ -93,8 +122,8 @@ def main():
         assert first['main_rows'][1]['deployment_state'] == 'cascade_enabled'
         assert len(first['main_rows']) == 3
         assert 'Route-Gated CompCRC' in second['report']['policy_calls']
-        report = {'status': 'PASS', 'scope': 'CMP-26/27 engineering and CMP-28 controlled full chain',
-                  'data': 'real MMLU sources / synthetic model responses only',
+        report = {'status': 'PASS', 'scope': 'Controlled standard full chain including dataset-specific evidence cache',
+                  'data': f'real {dataset} sources / synthetic model responses only',
                   'real_model_inference': False, 'paper_reproduction': False,
                   'fixture_seed': 101, 'grid_size': 25, 'split_counts': manifest.sizes.as_dict(),
                   'manifest_hash': manifest.manifest_hash, 'precompute_outputs': generated,
@@ -111,7 +140,7 @@ def main():
                   'artifact_roundtrip_verified': True,
                   'elapsed_seconds': round(time.monotonic() - started, 3),
                   'unverified': 'User three-model real loading/generation, GPU memory and wall time, real Pass/NC/Test results; CMP-28 real acceptance pending'}
-    destination = base.project_root / 'tests/cmp_f_selftest/selftest_report.json'
+    destination = base.project_root / f'tests/cmp_f_selftest/{dataset}_selftest_report.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + '\n')
     print(f'PASS: production 25-point/full 4075 samples, 12225 synthetic outputs; {destination}')
