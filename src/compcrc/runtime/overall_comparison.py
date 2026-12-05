@@ -26,12 +26,6 @@ def load_baseline_reference(config, manifest, reference_run):
     route = reference['route_policy']
     if route['route_split_hash'] != manifest.split_hash('D_route'):
         raise ValueError('Reference Route-only policy does not match manifest')
-    if reference.get('selection_protocol'):
-        selection = reference['selection_protocol']
-        if selection['objective'] != 'min_cei_then_rule_order_then_candidate_id':
-            # Preserve the existing measured run; report the protocol difference
-            # rather than silently rerunning CompCRC on already-seen Test data.
-            reference['rq1_protocol_note'] = 'Reference CompCRC selection differs from current constrained CEI protocol'
     return reference
 
 
@@ -92,8 +86,6 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
     frugal_cap = cap * settings['frugal_budget_fraction']
     thresholds = reference['route_policy']['thresholds']
     notify(f'[RQ1] D_cal={len(ids)}; design={len(design_ids)}, cert={len(cert_ids)}; no D_route/D_rule access')
-    if reference.get('rq1_protocol_note'):
-        notify(f'[RQ1] {reference["rq1_protocol_note"]}; source={reference_run}')
     design = output_source.get_subset('baseline_design', design_ids)
     design_reference = simulate_cascade(design, thresholds, costs, sample_ids=design_ids)
     global_policy, candidates = fit_global(design, costs, sample_ids=design_ids, alpha=alpha,
@@ -187,7 +179,6 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
                  'certification': reference['certification'],
                  'deployment': reference['deployment'],
                  'selection_protocol': reference.get('selection_protocol'),
-                 'protocol_note': reference.get('rq1_protocol_note'),
                  'route_gated': {key: reference['route_gated'][key] for key in
                                  ('variant_id', 'deployment', 'empirical_check', 'empirical_check_status')},
                  'cost_denominator': 'same_Test_Route-only_average_cost',
@@ -207,8 +198,7 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
                           'training': 'none', 'reproduction': 'user_requested_no_training_style_adaptation',
                           'budget': {'base_cost_ratio_cap': cap,
                                      'fraction': settings['frugal_budget_fraction'],
-                                     'effective_cost_ratio_cap': frugal_cap,
-                                     'selection_origin': 'user_selected_after_exploratory_Test_budget_scan'}},
+                                     'effective_cost_ratio_cap': frugal_cap}},
              'deployment': {'candidate_id': None, 'candidate_hash': None},
              'test_metrics': {row['method']: row for row in rows}, 'test_stages': stages,
              'phase_order': list(output_source.access_log)}

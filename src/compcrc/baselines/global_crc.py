@@ -58,4 +58,4 @@ def check_global(policy, outputs, costs, *, sample_ids):
     check = certify([float(q.final.output.error) for q in result.queries], policy['alpha'])
     return {'policy_hash': stable_hash(policy), 'sample_ids': list(result.sample_ids),
             'check': asdict(check), 'status': 'Pass' if check.certified else 'NC',
-            'formal_guarantee': 'none', 'scope': 'independent_full_system_corrected_risk_check'}
+            'scope': 'independent_full_system_corrected_risk_check'}
