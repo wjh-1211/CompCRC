@@ -3,12 +3,13 @@
 from contextlib import ExitStack
 from dataclasses import asdict
 import json
+import shutil
 import time
 
 from compcrc.config import LAYERS
 from compcrc.datasets import get_adapter
 from compcrc.datasets.splitting import LEAVES
-from compcrc.runtime.artifacts import validate_run_id
+from compcrc.runtime.artifacts import validate_run_id, prune_preparations
 from compcrc.runtime.model_outputs import LocalModel, TEMPLATE
 from compcrc.runtime.output_cache import OutputCache, output_identity, encode_body, model_protocol
 from compcrc.runtime.pipeline import OfflineOutputs, run_standard
@@ -73,11 +74,14 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
     for layer in LAYERS:
         if not config.model_for(layer)[1].is_dir():
             raise FileNotFoundError(f'Registered {layer} model directory is missing')
-    if (config.output_root() / config.dataset / experiment / run_id).exists():
-        raise FileExistsError(f'Result run already exists: {run_id}')
     # Preparation and failure diagnostics survive inference interrupts, separately
     # from the final atomic algorithm artifacts directory.
     directory = config.output_root() / config.dataset / 'preparation' / run_id
+    if directory.exists():
+        previous_report = json.loads((directory / 'report.json').read_text())
+        if previous_report['status'] == 'RUNNING':
+            raise RuntimeError(f'Preparation is still running: {run_id}')
+        shutil.rmtree(directory)
     directory.mkdir(parents=True, exist_ok=False)
     manifest.save(directory / 'manifest.json')
     (directory / 'config.json').write_text(json_text(config.values), encoding='utf-8')
@@ -100,6 +104,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
         temp.replace(directory / 'report.json')
 
     save()
+    prune_preparations(directory.parent.parent)
     print(f'{config.dataset}真实验证准备：{len(ids)}题 × 3层；报告：{directory}', flush=True)
     cache = OutputCache(config.path('cache/compcrc'))
     records = {sid: [None] * 3 for sid in ids}
@@ -203,6 +208,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
                                   for name, stages in result['audit']['test_stages'].items()}
         report['status'] = 'COMPLETED'
         save()
+        prune_preparations(directory.parent.parent)
         return {**result, 'preparation_path': directory, 'report': report}
     except MissingOutputs:
         raise

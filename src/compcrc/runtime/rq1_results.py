@@ -3,11 +3,10 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
 
 from compcrc.config import DATASET_NAMES
 from compcrc.datasets import stable_hash
-from compcrc.runtime.artifacts import load_artifacts
+from compcrc.runtime.artifacts import load_artifacts, result_directory, prune_artifact_runs
 from compcrc.runtime.overall_comparison import METHODS
 from compcrc.runtime.reporting import csv_text, json_text, render_summary, rq1_table_rows
 
@@ -63,22 +62,22 @@ def collect_rq1(paths):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('runs', nargs='+', help='one existing rq1 artifact directory per dataset')
-    parser.add_argument('--output', required=True, help='new output directory; existing directory is never overwritten')
+    parser.add_argument('--output', required=True, help='latest summary directory; replaces previous output')
     args = parser.parse_args(argv)
     try:
         result = collect_rq1(args.runs)
         output = Path(args.output)
-        output.mkdir(parents=True, exist_ok=False)
-        try:
+        # Refuse a summary destination that would overwrite its input runs.
+        if any(Path(run).resolve().is_relative_to(output.resolve()) for run in args.runs):
+            raise ValueError('Summary output must not contain input run directories')
+        with result_directory(output) as directory:
             table = rq1_table_rows(result['rows'])
             contents = {'matrix.json': json_text(result), 'rq1_table.csv': csv_text(table),
                         'summary.md': render_summary(result['rows'], [])}
             for name, text in contents.items():
-                (output / name).write_text(text)
-            (output / 'index.json').write_text(json_text({name: stable_hash(text) for name, text in contents.items()}))
-        except BaseException:
-            shutil.rmtree(output)
-            raise
+                (directory / name).write_text(text)
+            (directory / 'index.json').write_text(json_text({name: stable_hash(text) for name, text in contents.items()}))
+        prune_artifact_runs(output.parent, output)
         print(render_summary(result['rows'], []), end='')
         print(f'{result["status"]}: {result["completed_count"]}/24; artifacts: {output}')
         return 0

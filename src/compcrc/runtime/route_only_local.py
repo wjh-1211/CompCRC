@@ -12,6 +12,7 @@ from compcrc.execution.costs import CostModel
 from compcrc.datasets import get_adapter, stable_hash
 from compcrc.runtime.model_outputs import LocalModel, TEMPLATE
 from compcrc.runtime.output_cache import OutputCache, encode_body, output_identity
+from compcrc.runtime.artifacts import prune_local_route_runs
 from compcrc.baselines.route_baseline import calibrate_route_only
 from compcrc.datasets.splitting import DataSplitter, SplitSizes
 
@@ -195,6 +196,7 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
             test_queries=queries,
         )
         save_report()
+        prune_local_route_runs(directory.parent, directory)
         metrics = report["metrics"]
         print("\nRoute-only 流程完成：本地测试集结果（非正式主实验）", flush=True)
         print("Dataset | Method | Test N | Risk | Accuracy | Cost | Acc./Cost | CRC", flush=True)
