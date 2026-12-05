@@ -111,13 +111,20 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
     candidate = certification = None
     if pool.candidates:
         notify(f'[CompCRC][D_rule] 开始选择：{len(manifest.splits["D_rule"])}题')
-        selection = select_candidate(pool, manifest=manifest, outputs=get_outputs('D_rule'),
-                                     costs=costs, rule_order=config.values['selection']['rule_order'])
-        candidate = next(c for c in pool.candidates if c.candidate_id == selection.candidate_id)
-        notify(f'[CompCRC][D_rule] 完成：选中 {candidate.rule}')
-        certification = certify_selected(candidate, selection, manifest=manifest,
-                                           outputs_by_split={name: get_outputs(name) for name in ('D1', 'D2', 'D3')},
-                                           progress=lambda message: notify(f'[CompCRC]{message}'))
+        rule_outputs = get_outputs('D_rule')
+        rule_reference = route.simulate(rule_outputs, costs, sample_ids=manifest.splits['D_rule'])
+        selection = select_candidate(pool, manifest=manifest, outputs=rule_outputs,
+                                     costs=costs, rule_order=config.values['selection']['rule_order'],
+                                     objective='cei', reference=rule_reference,
+                                     rho_max=config.values['allocator']['rho_max'])
+        if selection.status == 'selected':
+            candidate = next(c for c in pool.candidates if c.candidate_id == selection.candidate_id)
+            notify(f'[CompCRC][D_rule] 完成：选中 {candidate.rule}（质量与成本筛选后 CEI 最小）')
+            certification = certify_selected(candidate, selection, manifest=manifest,
+                                               outputs_by_split={name: get_outputs(name) for name in ('D1', 'D2', 'D3')},
+                                               progress=lambda message: notify(f'[CompCRC]{message}'))
+        else:
+            notify('[CompCRC][D_rule] 无满足准确率及成本约束的候选，跳过认证，直接拒答')
     else:
         notify('[CompCRC] 无有效候选，跳过 D_rule、D1、D2、D3，直接拒答')
         selection = SelectionResult.no_candidate(split_hash=manifest.split_hash('D_rule'),
@@ -193,6 +200,16 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
              'route_policy': route.to_dict(), 'candidate_pool': pool.to_dict(),
              'candidate_records': candidate_records, 'pool_hash_before_selection': pool_hash,
              'pool_hash_after_certification': pool.to_dict()['pool_hash'],
+             'selection_protocol': {
+                 'version': 'compcrc-drule-constrained-cei-v1',
+                 'objective': 'min_cei_then_rule_order_then_candidate_id',
+                 'reference': 'frozen_route_only_on_same_D_rule',
+                 'minimum_accuracy': rule_reference.accuracy if pool.candidates else None,
+                 'reference_average_cost': rule_reference.average_cost if pool.candidates else None,
+                 'cost_ratio_cap': config.values['allocator']['rho_max'],
+                 'cost_cap_scope': 'D_rule_only; not a bound on Test',
+                 'construction_objective': 'min_cost',
+             },
              'selection': asdict(selection), 'certification': asdict(certification) if certification else None,
              'certification_diagnostics': diagnostics, 'deployment': asdict(decision),
              'route_gated': gated_audit,

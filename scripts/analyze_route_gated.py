@@ -105,27 +105,30 @@ def analyze(audit):
                 D_rule_cost_ratio=slack_deployed.cost_ratio(slack_baseline),
                 empirical_check_status='Pass' if slack_check.all_certified else 'NC')
         row['fixed_accuracy_slack_sensitivity'] = slack_row
-        # Original cost-first standard is the trend reference, not another
-        # tunable Route-Gated protocol or a source of the variant's decision.
+        # Current standard: cost-first construction, feasibility screening, then CEI.
         standard_pool = build_candidate_pool(manifest=manifest,
             sample_ids=manifest.splits['D_alloc'], outputs=get_outputs('D_alloc'),
             route_policy=route, config=config, global_alpha=alpha)
         standard = {'deployment_state': 'no_candidate', 'candidate_accuracy': None,
                     'candidate_cost_ratio': None, 'thresholds': None}
         if standard_pool.candidates:
-            selected = select_candidate(standard_pool, manifest=manifest,
-                outputs=get_outputs('D_rule'), costs=costs,
-                rule_order=config.values['selection']['rule_order'])
-            chosen = next(c for c in standard_pool.candidates
-                          if c.candidate_id == selected.candidate_id)
-            checked = certify_selected(chosen, selected, manifest=manifest,
-                outputs_by_split={name: get_outputs(name) for name in ('D1', 'D2', 'D3')})
-            baseline = route.simulate(get_outputs('D_rule'), costs,
+            rule_outputs = get_outputs('D_rule')
+            baseline = route.simulate(rule_outputs, costs,
                                       sample_ids=manifest.splits['D_rule'])
-            standard.update(deployment_state=decide_deployment(chosen, checked).state,
-                candidate_accuracy=selected.ranking[0].accuracy,
-                candidate_cost_ratio=selected.ranking[0].average_cost / baseline.average_cost,
-                thresholds=list(chosen.thresholds))
+            selected = select_candidate(standard_pool, manifest=manifest,
+                outputs=rule_outputs, costs=costs,
+                rule_order=config.values['selection']['rule_order'],
+                objective='cei', reference=baseline,
+                rho_max=config.values['allocator']['rho_max'])
+            if selected.status == 'selected':
+                chosen = next(c for c in standard_pool.candidates
+                              if c.candidate_id == selected.candidate_id)
+                checked = certify_selected(chosen, selected, manifest=manifest,
+                    outputs_by_split={name: get_outputs(name) for name in ('D1', 'D2', 'D3')})
+                standard.update(deployment_state=decide_deployment(chosen, checked).state,
+                    candidate_accuracy=selected.ranking[0].accuracy,
+                    candidate_cost_ratio=selected.ranking[0].average_cost / baseline.average_cost,
+                    thresholds=list(chosen.thresholds))
         row['standard_cost_first_reference'] = standard
         for name in ('D_alloc', 'D_rule'):
             ids = manifest.splits[name]

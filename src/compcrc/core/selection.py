@@ -34,12 +34,20 @@ class SelectionResult:
         return cls('no_candidate', None, None, split_hash, '', (), tuple(rule_order))
 
 
-def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='cei'):
-    """Select on D_rule only, using the method's preassigned objective."""
+def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='cei',
+                     reference=None, rho_max=None):
+    """Filter by the same D_rule reference, then rank frozen candidates.
+
+    The main method minimizes CEI; accuracy ranking belongs to Route-Gated.
+    No thresholds, budgets, or certification results enter this selection.
+    """
     from dataclasses import asdict
     import json
     if objective not in {'cei', 'accuracy'}:
         raise ValueError('Unknown candidate selection objective')
+    if reference is not None:
+        from compcrc.execution.costs import _price
+        _price(rho_max, 'rho_max', positive=True)
     order = tuple(rule_order)
     if len(order) != len(RULES) or set(order) != set(RULES):
         raise ValueError("Selection rule_order must contain each allocation rule exactly once")
@@ -55,6 +63,9 @@ def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='c
     scores = []
     for candidate in pool.candidates:
         result = simulate_cascade(stages, candidate.thresholds, costs, sample_ids=ids)
+        if reference is not None and (result.accuracy < reference.accuracy
+                                     or result.cost_ratio(reference) > rho_max):
+            continue
         scores.append((candidate, result.accuracy, result.average_cost,
                        result.average_cost / result.accuracy if result.accuracy else inf))
     scores.sort(key=lambda row: ((row[3],) if objective == 'cei' else (-row[1], row[2]))
@@ -62,6 +73,8 @@ def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='c
     ranking = tuple(SelectionScore(c.candidate_id, c.candidate_hash, c.rule, accuracy,
                                    cost, cei, rank)
                     for rank, (c, accuracy, cost, cei) in enumerate(scores, 1))
+    if not ranking:
+        return SelectionResult('no_candidate', None, None, split_hash, data_hash, (), order)
     winner = ranking[0]
     return SelectionResult('selected', winner.candidate_id, winner.candidate_hash,
                            split_hash, data_hash, ranking, order)
