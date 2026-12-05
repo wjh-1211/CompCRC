@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "config_version": "mmlu-local-validation-v1-choice-logits-v1",
+  "config_version": "mmlu-local-validation-v1-explicit-choice-logits-v2",
   "dataset": "mmlu",
   "sources": {
     "train": {
@@ -32,8 +32,8 @@
   },
   "models_registry": "config/compcrc/model_registry.json",
   "versions": {
-    "adapter": "mmlu-choice-logits-v1",
-    "prompt": "mmlu-question-answer-choice-v1",
+    "adapter": "mmlu-choice-logits-v2",
+    "prompt": "mmlu-explicit-letter-choice-v2",
     "evaluator": "multiple-choice-v1",
     "parser": "choice-parser-v2",
     "confidence": "restricted-next-letter-softmax-v1"

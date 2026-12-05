@@ -6,8 +6,8 @@ from pathlib import Path
 from . import Sample, make_sample, validate_unique
 from compcrc.scoring.parsing import PARSER_VERSION, evaluate_choice
 
-ADAPTER_VERSION = "mmlu-choice-logits-v1"
-PROMPT_VERSION = "mmlu-question-answer-choice-v1"
+ADAPTER_VERSION = "mmlu-choice-logits-v2"
+PROMPT_VERSION = "mmlu-explicit-letter-choice-v2"
 EVALUATOR_VERSION = "multiple-choice-v1"
 CHOICES = "ABCD"
 VERSIONS = {"adapter": ADAPTER_VERSION, "prompt": PROMPT_VERSION,
@@ -45,12 +45,17 @@ def load(path: str | Path, *, source_split: str) -> tuple[Sample, ...]:
 
 
 def build_prompt(sample: Sample) -> str:
-    """Score the immediate assistant letter after the model chat template."""
+    """Ask for exactly one choice letter before the assistant response."""
     if sample.dataset != "mmlu" or sample.prompt_version != PROMPT_VERSION:
         raise ValueError("MMLU prompt requires the matching dataset and prompt version")
     content = sample.input_content
-    return (f"Question: {content['question']}\n" +
-            ''.join(f"{key}. {content['choices'][key]}\n" for key in CHOICES) + 'Answer:')
+    instruction = (
+        "Answer the multiple-choice question. Reply with exactly one uppercase letter: A, B, C, or D. "
+        "Do not include explanations, option text, or Markdown formatting.\n\n"
+    )
+    return instruction + f"Question: {content['question']}\n" + "".join(
+        f"{key}. {content['choices'][key]}\n" for key in CHOICES
+    ) + "Reply with only the answer letter:"
 
 
 def evaluate(raw_output: str, sample: Sample):
