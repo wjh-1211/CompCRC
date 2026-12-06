@@ -109,6 +109,7 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
     cache = OutputCache(config.path('cache/compcrc'))
     records = {sid: [None] * 3 for sid in ids}
     protocols = []
+    l1_logits = {}
     split_positions = {sid: (name, i, len(manifest.splits[name]))
                        for name in leaves for i, sid in enumerate(manifest.splits[name], 1)}
     try:
@@ -171,6 +172,8 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
                             report['real_model_inference'] = model_factory is LocalModel
                         info['protocol_verifier_forwards'] += int(value.metadata.get('protocol_evidence') is not None and adapter.VERSIONS['adapter'] == 'gsm8k-v1')
                         records[sid][k] = asdict(value.output)
+                        if config.dataset == 'hellaswag' and k == 0:
+                            l1_logits[sid] = value.metadata['protocol_evidence']['logits']
                         finish = value.metadata['finish_reason']
                         info['finish_counts'][finish] = info['finish_counts'].get(finish, 0) + 1
                         info['parse_failures'] += value.output.answer is None
@@ -188,6 +191,9 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
             report['status'] = 'MISSING_OUTPUTS'
             save()
             raise MissingOutputs(f'cache-only missing {len(report["missing_outputs"])} outputs; exact IDs in {directory / "report.json"}')
+        if config.dataset == 'hellaswag':
+            from compcrc.scoring.choice_bias import correct_hellaswag_l1
+            correct_hellaswag_l1(manifest=manifest, samples=samples, records=records, logits=l1_logits)
         source = OfflineOutputs(manifest=manifest, config=config, records=records,
                                 model_protocol={'models': protocols, 'source': 'validated shared OutputCache',
                                                 'uses_real_model_outputs': model_factory is LocalModel,

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "config_version": "hellaswag-local-validation-v1",
+  "config_version": "hellaswag-l1-dalloc-intercept-ridge001-v2",
   "dataset": "hellaswag",
   "sources": {
     "train": {
