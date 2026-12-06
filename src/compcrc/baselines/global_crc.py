@@ -5,7 +5,7 @@ The arithmetic check alone is not a formal aggregate risk theorem.
 """
 
 from dataclasses import asdict
-from math import nextafter, inf, floor
+from math import nextafter, inf
 
 from compcrc.core.crc import certify, _unit_interval
 from compcrc.datasets import stable_hash
@@ -17,8 +17,8 @@ def simulate_global(outputs, costs, *, sample_ids, threshold):
                             order=(0, 1, 2), thresholds=(threshold, threshold))
 
 
-def fit_global(outputs, costs, *, sample_ids, alpha, reference_cost, cost_ratio_cap, accuracy_tolerance):
-    accuracy_tolerance = _unit_interval(accuracy_tolerance, 'accuracy_tolerance')
+def fit_global(outputs, costs, *, sample_ids, alpha, reference_cost, reference_accuracy, cost_ratio_cap):
+    reference_accuracy = _unit_interval(reference_accuracy, 'reference_accuracy')
     stages, ids = validate_inputs(outputs, sample_ids)
     scores = tuple(tuple(v.confidence for v in stage) for stage in stages)
     # Preserve legacy's observed-value candidates, including the L3 values.
@@ -32,24 +32,23 @@ def fit_global(outputs, costs, *, sample_ids, alpha, reference_cost, cost_ratio_
         corrected = (errors + 1) / (len(ids) + 1)
         rows.append({'threshold': threshold, 'accuracy': accuracy, 'average_cost': cost,
                      'error_count': errors, 'corrected_design_risk': corrected,
-                     'feasible': corrected <= alpha and cost <= reference_cost * cost_ratio_cap})
+                     'feasible': corrected <= alpha and accuracy >= reference_accuracy
+                     and cost <= reference_cost * cost_ratio_cap})
     feasible = [row for row in rows if row['feasible']]
     if not feasible:
         return None, rows
-    best_errors = min(row['error_count'] for row in feasible)
-    max_extra_errors = floor(accuracy_tolerance * len(ids))
-    eligible = [row for row in feasible if row['error_count'] <= best_errors + max_extra_errors]
-    selected = min(eligible, key=lambda r: (r['average_cost'], r['error_count'], r['threshold']))
-    policy = {'version': 'global-crc-independent-check-v3',
+    selected = min(feasible, key=lambda r: (
+        r['average_cost'] / r['accuracy'] if r['accuracy'] else inf,
+        r['average_cost'], -r['accuracy'], r['threshold']))
+    policy = {'version': 'global-crc-independent-check-v4',
               'threshold': selected['threshold'], 'alpha': alpha,
-              'accuracy_tolerance': accuracy_tolerance, 'max_extra_errors': max_extra_errors,
-              'best_design_accuracy': (len(ids) - best_errors) / len(ids),
-              'minimum_design_accuracy': max(0, len(ids) - best_errors - max_extra_errors) / len(ids),
+              'best_design_accuracy': max(row['accuracy'] for row in feasible),
+              'minimum_design_accuracy': reference_accuracy,
               'design_accuracy': selected['accuracy'], 'design_average_cost': selected['average_cost'],
               'corrected_design_risk': selected['corrected_design_risk'],
               'design_hash': stable_hash({'ids': ids, 'outputs': [[asdict(v) for v in s] for s in stages]}),
               'reference_cost': reference_cost, 'cost_ratio_cap': cost_ratio_cap,
-              'selection': 'min_cost_with_accuracy_tolerance_then_max_accuracy_then_min_threshold'}
+              'selection': 'min_cost_per_accuracy_under_risk_accuracy_and_cost_constraints'}
     return policy, rows
 
 

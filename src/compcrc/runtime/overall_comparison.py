@@ -32,10 +32,10 @@ def load_baseline_reference(config, manifest, reference_run):
 def baseline_settings(config):
     settings = json.loads(config.path('config/compcrc/baselines.json').read_text())
     expected = {
-        'version': 'aligned-baselines-no-training-v5', 'development_pool': 'D_cal',
+        'version': 'aligned-baselines-no-training-v7', 'development_pool': 'D_cal',
         'design_fraction': .5, 'failure_fallback': 'abstain',
         'frugal_scorer': 'compcrc_native_confidence_no_training',
-        'global_accuracy_tolerance': .02, 'global_selection': 'min_cost_with_accuracy_tolerance',
+        'global_selection': 'min_cost_per_accuracy_under_risk_accuracy_and_cost_constraints',
         'frugal_selection': 'max_accuracy_under_budget', 'frugal_order': [0, 1, 2],
         'frugal_budget_fraction': .7,
         'frugal_optimizer': 'conditional_quantile_brute_nelder_mead', 'frugal_quantile_grid_size': 40,
@@ -89,8 +89,9 @@ def run_rq1(*, config, manifest, output_source, global_alpha, run_id, reference_
     design = output_source.get_subset('baseline_design', design_ids)
     design_reference = simulate_cascade(design, thresholds, costs, sample_ids=design_ids)
     global_policy, candidates = fit_global(design, costs, sample_ids=design_ids, alpha=alpha,
-                                          reference_cost=design_reference.average_cost, cost_ratio_cap=cap,
-                                          accuracy_tolerance=settings['global_accuracy_tolerance'])
+                                          reference_cost=design_reference.average_cost,
+                                          reference_accuracy=design_reference.accuracy,
+                                          cost_ratio_cap=cap)
     frugal_policy, search = fit_frugal(design, costs, sample_ids=design_ids,
                                       reference_cost=design_reference.average_cost, cost_ratio_cap=frugal_cap)
     frozen_global = stable_hash(global_policy)

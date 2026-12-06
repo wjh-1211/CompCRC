@@ -89,8 +89,8 @@ def run_research(*, experiment, config, manifest, output_source, global_alpha, r
         if settings:
             policy, _ = fit_global(design, costs, sample_ids=design_ids, alpha=alpha,
                                    reference_cost=design_reference.average_cost,
-                                   cost_ratio_cap=config.values['allocator']['rho_max'],
-                                   accuracy_tolerance=settings['global_accuracy_tolerance'])
+                                   reference_accuracy=design_reference.accuracy,
+                                   cost_ratio_cap=config.values['allocator']['rho_max'])
             check = check_global(policy, baseline_cert, costs, sample_ids=cert_ids) if policy else None
             state = 'no_candidate' if policy is None else 'cascade_enabled' if check['status'] == 'Pass' else 'certification_failed'
             points[-1].update(global_policy=policy, global_check=check, global_state=state)

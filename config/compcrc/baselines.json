@@ -1,11 +1,10 @@
 {
-  "version": "aligned-baselines-no-training-v5",
+  "version": "aligned-baselines-no-training-v7",
   "development_pool": "D_cal",
   "design_fraction": 0.5,
   "failure_fallback": "abstain",
   "frugal_scorer": "compcrc_native_confidence_no_training",
-  "global_accuracy_tolerance": 0.02,
-  "global_selection": "min_cost_with_accuracy_tolerance",
+  "global_selection": "min_cost_per_accuracy_under_risk_accuracy_and_cost_constraints",
   "frugal_selection": "max_accuracy_under_budget",
   "frugal_order": [
     0,
