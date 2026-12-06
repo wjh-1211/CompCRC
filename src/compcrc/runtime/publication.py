@@ -61,33 +61,38 @@ def _plots(rows, experiment, directory):
                                          ('Observed risk', 'Cost ratio')):
                 for index, method in enumerate(methods):
                     points = sorted((r for r in current if r['method'] == method),
-                                    key=lambda r: r['global_alpha'])
+                                    key=lambda r: float(r['global_alpha']))
                     if not points:
                         continue
-                    x = [r['global_alpha'] for r in points]
-                    y = [r[field] if r['certification_status'] == 'Pass' else float('nan')
+                    x = [float(r['global_alpha']) for r in points]
+                    y = [float(r[field]) if r['certification_status'] == 'Pass' else float('nan')
                          for r in points]
                     line, = ax.plot(x, y, label=RQ4_METHOD_LABELS[method],
                                     **RQ4_METHOD_STYLES[method])
-                    nc = [r['global_alpha'] for r in points if r['certification_status'] != 'Pass']
+                    nc = [float(r['global_alpha']) for r in points
+                          if r['certification_status'] != 'Pass']
                     status_y = ((.035 + .045 * index) if field == 'observed_risk'
                                 else (.93 + .065 * index))
                     for value in nc:
                         ax.scatter(value, status_y,
-                                   marker='x', color=line.get_color(), clip_on=False)
+                                   marker='x', color=line.get_color(), s=72,
+                                   linewidths=2.8, clip_on=False)
                         ax.text(value, status_y + (.018 if field == 'observed_risk' else .025), 'NC',
                                 color=line.get_color(), ha='center', va='bottom', fontsize=9)
                 if field == 'observed_risk':
-                    x_target = [r['global_alpha'] for r in current]
+                    x_target = [float(r['global_alpha']) for r in current]
                     x_target = sorted(set(x_target))
                     ax.plot(x_target, x_target, color='#d62728', linestyle='--', marker='o',
                             label='target risk y=α')
                     ax.set_ylim(0, .84)
                 else:
-                    x_target = sorted(set(r['global_alpha'] for r in current))
+                    x_target = sorted(set(float(r['global_alpha']) for r in current))
                     ax.plot(x_target, [1.] * len(x_target), color='#80b7df', linestyle='--',
                             marker='o', label='route-only = 1.0')
-                    ax.set_ylim(.9, 1.85)
+                    passing_costs = [float(r[field]) for r in current
+                                     if r['certification_status'] == 'Pass']
+                    lower = min(.9, min(passing_costs) - .05) if passing_costs else .9
+                    ax.set_ylim(lower, 1.85)
                 ax.set_xlabel('Target risk budget α')
                 ax.set_ylabel(ylabel)
                 ax.set_title(('Observed risk vs target α' if field == 'observed_risk'
