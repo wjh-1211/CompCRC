@@ -1,8 +1,9 @@
 """Independent Route-Gated empirical experiment, with no formal CRC claim.
 
 Current raw and CRC confidences both use the configured token confidence.
-Thus dual gates equal a maximum threshold. This variant maximizes development
-accuracy under the existing risk/cost constraints, with cost as a tie-break.
+Thus dual gates equal a maximum threshold. This variant uses the same CEI
+rule-selection metric as the standard method while retaining an empirical
+route-gated construction.
 Test calls the named gated router. No standard candidate or certification
 outcome is consumed here.
 """
@@ -68,7 +69,7 @@ def prepare_route_gated(*, config, manifest, route, costs, get_outputs, global_a
         notify(f'[D_rule] 开始独立选择：{len(manifest.splits["D_rule"])}题')
         selection = select_candidate(pool, manifest=manifest, outputs=get_outputs('D_rule'),
                                      costs=costs, rule_order=config.values['selection']['rule_order'],
-                                     objective='accuracy')
+                                     objective='cei')
         candidate = next(c for c in pool.candidates if c.candidate_id == selection.candidate_id)
         notify(f'[D_rule] 完成：选中 {candidate.rule}')
         # Numerically the same complete-split finite-sample check, explicitly
@@ -87,7 +88,7 @@ def prepare_route_gated(*, config, manifest, route, costs, get_outputs, global_a
         for row in diagnostics['stages']:
             row['empirical_check_status'] = 'Pass' if row['A_k'] else 'NC'
             row['crc_status'] = 'N/A'
-    protocol = {'variant': 'route_gated_accuracy_first_v2', 'formal_guarantee': 'none',
+    protocol = {'variant': 'route_gated_cei_v1', 'formal_guarantee': 'none',
                 'route_policy_hash': route.policy_hash, 'route_thresholds': route.thresholds,
                 'raw_confidence': config.values['versions']['confidence'],
                 'crc_confidence': config.values['versions']['confidence'],
@@ -96,7 +97,7 @@ def prepare_route_gated(*, config, manifest, route, costs, get_outputs, global_a
                 'construction_objective': 'max_accuracy_then_min_cost_then_threshold_tuple',
                 'construction_cost_ratio_cap': config.values['allocator']['rho_max'],
                 'cost_cap_scope': 'D_alloc_only; not a bound on D_rule or Test',
-                'selection': 'independent_D_rule_max_accuracy_then_min_cost', 'failure_fallback': 'abstain',
+                'selection': 'independent_D_rule_min_cei', 'failure_fallback': 'abstain',
                 'manifest_hash': manifest.manifest_hash, 'config_hash': config.config_hash,
                 'global_alpha': global_alpha, 'pool_hash': pool.to_dict()['pool_hash']}
     audit = {'protocol': protocol, 'variant_id': 'route-gated-' + stable_hash(protocol),
