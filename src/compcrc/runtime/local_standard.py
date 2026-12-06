@@ -64,6 +64,11 @@ def run_local_standard(*, config, manifest, samples, runtime, global_alpha, run_
         baseline_settings(config)
         runner, extra = run_rq1, {'reference_run': reference_run}
         leaves = ('D_alloc', 'D1', 'D2', 'D3', 'Test')
+    elif experiment in ('rq2', 'rq3', 'rq4'):
+        if global_alpha != .45:
+            raise ValueError('RQ2–RQ4 use fixed protocol grids; do not override --alpha')
+        from compcrc.experiments.research import run_research
+        runner, extra = run_research, {'experiment': experiment}
     elif experiment != 'standard':
         raise ValueError('Unsupported local experiment')
     ids = tuple(sid for name in leaves for sid in manifest.splits[name])

@@ -93,11 +93,14 @@ def build_rule_candidate(*, rule, outputs, sample_ids, costs, reference,
 
 
 def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config, global_alpha, route_thresholds=None, progress=None,
-                         objective='min_cost'):
+                         objective='min_cost', rules=None):
     """Accept exactly manifest D_alloc; no other split outputs are accepted."""
     global_alpha = _unit_interval(global_alpha, "global_alpha")
     if objective not in {'min_cost', 'max_accuracy'}:
         raise ValueError('Unknown candidate construction objective')
+    rules = RULES if rules is None else tuple(rules)
+    if not rules or len(rules) != len(set(rules)) or not set(rules) <= set(RULES):
+        raise ValueError('Expected a nonempty distinct subset of allocation rules')
     ids = tuple(sample_ids)
     expected = tuple(manifest.splits["D_alloc"])
     if len(ids) != len(set(ids)) or len(ids) != len(expected) or set(ids) != set(expected):
@@ -147,16 +150,16 @@ def build_candidate_pool(*, manifest, sample_ids, outputs, route_policy, config,
     if objective == 'max_accuracy':
         provenance['objective'] = 'max_accuracy_then_min_cost_then_threshold_tuple'
     candidates, excluded = [], []
-    for rule_index, rule in enumerate(RULES, 1):
+    for rule_index, rule in enumerate(rules, 1):
         if progress:
-            progress(f'[alloc rule {rule_index}/{len(RULES)}: {rule}] 开始')
-        rule_progress = (lambda message: progress(f'[alloc rule {rule_index}/{len(RULES)}: {rule}] {message}')) if progress else None
+            progress(f'[alloc rule {rule_index}/{len(rules)}: {rule}] 开始')
+        rule_progress = (lambda message: progress(f'[alloc rule {rule_index}/{len(rules)}: {rule}] {message}')) if progress else None
         result = build_rule_candidate(rule=rule, outputs=stages, sample_ids=expected, costs=costs,
                                       reference=reference, grids=grids, global_alpha=global_alpha,
                                       settings=settings, search_settings=search_settings, provenance=provenance,
                                       progress=rule_progress, objective=objective)
         if progress:
-            progress(f'[alloc rule {rule_index}/{len(RULES)}: {rule}] ' +
+            progress(f'[alloc rule {rule_index}/{len(rules)}: {rule}] ' +
                      ('完成：保留有效候选' if result.candidate is not None else f'排除：{result.reason}'))
         if result.candidate is not None:
             candidates.append(result.candidate)

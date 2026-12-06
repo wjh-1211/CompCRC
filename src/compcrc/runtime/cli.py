@@ -7,7 +7,7 @@ import uuid
 
 def run_dataset(dataset_name, argv=None):
     parser = argparse.ArgumentParser(description=f'{dataset_name}: CompCRC standard validation')
-    parser.add_argument('--experiment', default='standard', help='standard or rq1; RQ2–4 await their EXP tasks')
+    parser.add_argument('--experiment', default='standard', choices=('standard', 'rq1', 'rq2', 'rq3', 'rq4'), help='standard, overall comparison, or fixed research grids')
     parser.add_argument('--config', help=f'default: config/compcrc/{dataset_name}.json')
     parser.add_argument('--manifest', help='existing manifest; omitted for a new seeded split')
     parser.add_argument('--reference-run', help='rq1: existing CompCRC standard artifact directory (same config/manifest)')
@@ -26,11 +26,11 @@ def run_dataset(dataset_name, argv=None):
         from compcrc.runtime.pipeline import OfflineOutputs, run_standard
         from compcrc.runtime.reporting import render_summary
         from compcrc.runtime.artifacts import validate_run_id
-        if args.experiment not in ('standard', 'rq1'):
-            raise NotImplementedError(f'Experiment {args.experiment!r} is not ready; use standard')
+        if args.experiment in ('rq2', 'rq3', 'rq4') and args.alpha != .45:
+            raise ValueError('RQ2–RQ4 use fixed protocol grids; do not override --alpha')
         if args.experiment == 'rq1' and (not args.manifest or not args.reference_run):
             raise ValueError('rq1 requires --manifest and --reference-run from the same CompCRC run')
-        if args.experiment == 'standard' and args.reference_run:
+        if args.experiment != 'rq1' and args.reference_run:
             raise ValueError('--reference-run is only used by rq1')
         if args.outputs and (args.cache_only or args.prepare_only):
             raise ValueError('--outputs cannot be combined with --cache-only/--prepare-only')
@@ -74,6 +74,9 @@ def run_dataset(dataset_name, argv=None):
             if args.experiment == 'rq1':
                 from compcrc.runtime.overall_comparison import run_rq1
                 runner, extra = run_rq1, {'reference_run': args.reference_run}
+            elif args.experiment in ('rq2', 'rq3', 'rq4'):
+                from compcrc.experiments.research import run_research
+                runner, extra = run_research, {'experiment': args.experiment}
             result = runner(**extra, config=config, manifest=manifest, output_source=source,
                                   global_alpha=args.alpha, run_id=run_id,
                                   progress=lambda message: print(message, flush=True))

@@ -83,38 +83,15 @@ class OfflineOutputs:
         return cls(manifest=manifest, config=config, records=raw['outputs'], model_protocol=raw['model_protocol'])
 
 
-def run_standard(*, config, manifest, output_source, global_alpha, run_id, output_root=None, progress=None):
-    """All inputs are explicit; Test outputs are accessed only after deployment."""
-    from compcrc.core.crc import _unit_interval
-    global_alpha = _unit_interval(global_alpha, 'global_alpha')
-    if (config.dataset != manifest.dataset or output_source.manifest.to_dict() != manifest.to_dict()
-            or output_source.config_hash != config.config_hash):
-        raise ValueError('Pipeline dataset/config/manifest mismatch')
-    if stable_hash(manifest.payload()) != manifest.manifest_hash:
-        raise ValueError('Manifest content/hash mismatch')
-    if manifest.sizes != SplitSizes.from_config(config):
-        raise ValueError('Manifest/config split sizes mismatch')
-    # Reuse each fixed split's outputs across methods without regenerating or
-    # changing the audited phase access order.
-    split_outputs = {}
-    def get_outputs(name):
-        if name not in split_outputs:
-            split_outputs[name] = output_source.get(name)
-        return split_outputs[name]
+def prepare_compcrc(*, config, manifest, get_outputs, route, costs, global_alpha, progress=None, rules=None):
+    """Shared frozen construction, independent selection and stage certification."""
     def notify(message):
         if progress:
             progress(message)
-
-    costs = CostModel.from_config(config)
-    notify(f'[Route-only][D_route] 开始校准：{len(manifest.splits["D_route"])}题')
-    route_outputs = get_outputs('D_route')
-    route = calibrate_route_only(manifest=manifest, sample_ids=manifest.splits['D_route'],
-                                 confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs), config=config)
-    notify('[Route-only][D_route] 校准完成')
     notify(f'[CompCRC][D_alloc] 开始构建：{len(manifest.splits["D_alloc"])}题')
     pool = build_candidate_pool(manifest=manifest, sample_ids=manifest.splits['D_alloc'],
                                 outputs=get_outputs('D_alloc'), route_policy=route,
-                                config=config, global_alpha=global_alpha,
+                                config=config, global_alpha=global_alpha, rules=rules,
                                 progress=lambda message: notify(f'[CompCRC][D_alloc]{message}'))
     notify(f'[CompCRC][D_alloc] 完成：{len(pool.candidates)}条有效候选')
     pool_hash = pool.to_dict()['pool_hash']
@@ -143,6 +120,43 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
     notify(f'[CompCRC][部署] {decision.state}')
     if pool.to_dict()['pool_hash'] != pool_hash:
         raise ValueError('Frozen pool changed during selection/certification')
+    return pool, selection, candidate, certification, decision
+
+
+def run_standard(*, config, manifest, output_source, global_alpha, run_id, output_root=None, progress=None):
+    """All inputs are explicit; Test outputs are accessed only after deployment."""
+    from compcrc.core.crc import _unit_interval
+    global_alpha = _unit_interval(global_alpha, 'global_alpha')
+    if (config.dataset != manifest.dataset or output_source.manifest.to_dict() != manifest.to_dict()
+            or output_source.config_hash != config.config_hash):
+        raise ValueError('Pipeline dataset/config/manifest mismatch')
+    if stable_hash(manifest.payload()) != manifest.manifest_hash:
+        raise ValueError('Manifest content/hash mismatch')
+    if manifest.sizes != SplitSizes.from_config(config):
+        raise ValueError('Manifest/config split sizes mismatch')
+    # Reuse each fixed split's outputs across methods without regenerating or
+    # changing the audited phase access order.
+    split_outputs = {}
+    def get_outputs(name):
+        if name not in split_outputs:
+            split_outputs[name] = output_source.get(name)
+        return split_outputs[name]
+    def notify(message):
+        if progress:
+            progress(message)
+
+    costs = CostModel.from_config(config)
+    notify(f'[Route-only][D_route] 开始校准：{len(manifest.splits["D_route"])}题')
+    route_outputs = get_outputs('D_route')
+    route = calibrate_route_only(manifest=manifest, sample_ids=manifest.splits['D_route'],
+                                 confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs), config=config)
+    notify('[Route-only][D_route] 校准完成')
+    pool, selection, candidate, certification, decision = prepare_compcrc(
+        config=config, manifest=manifest, get_outputs=get_outputs, route=route, costs=costs,
+        global_alpha=global_alpha, progress=progress)
+    pool_hash = pool.to_dict()['pool_hash']
+    rule_reference = (route.simulate(get_outputs('D_rule'), costs, sample_ids=manifest.splits['D_rule'])
+                      if pool.candidates else None)
     from compcrc.baselines.route_gated import METHOD, compare_route_gates, prepare_route_gated, simulate_route_gated
     gated_candidate, gated_decision, gated_audit = prepare_route_gated(
         config=config, manifest=manifest, route=route, costs=costs,

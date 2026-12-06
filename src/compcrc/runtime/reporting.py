@@ -48,6 +48,14 @@ def markdown_table(rows, fields):
 
 
 def render_summary(main_rows, certification_rows):
+    if main_rows and main_rows[0]['experiment'] in ('rq2', 'rq3', 'rq4'):
+        fields = ('method', 'global_alpha', 'allocation_rule', 'certification_status', 'accuracy',
+                  'observed_risk', 'normalized_cost_ratio', 'accuracy_per_cost', 'deployment_state')
+        text = markdown_table(main_rows, fields)
+        if certification_rows:
+            text += '\n\n' + markdown_table(certification_rows, ('method', 'global_alpha', 'stage', 'n_k', 'm_k',
+                      't_k', 'alpha_k', 'z_tilde_k', 'U_k', 'stage_status'))
+        return text + '\n\nNC means no certified deployment; abstention has zero invocation cost and is not a correct answer.\n'
     if main_rows and main_rows[0]['experiment'] == 'rq1':
         main = rq1_table_rows(main_rows)
         details = [{'Dataset': row['dataset'], 'Method': row['method'],

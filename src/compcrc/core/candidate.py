@@ -112,8 +112,8 @@ class CandidatePool:
         candidates = tuple(self.candidates)
         excluded = json.loads(self.excluded_json)
         rules = [c.rule for c in candidates] + [row["rule"] for row in excluded]
-        if len(rules) != len(set(rules)) or set(rules) != set(RULES):
-            raise ValueError("Pool must account for each of the eight rules exactly once")
+        if not rules or len(rules) != len(set(rules)) or not set(rules) <= set(RULES):
+            raise ValueError("Pool must account for each declared allocation rule exactly once")
         object.__setattr__(self, "candidates", candidates)
         object.__setattr__(self, "excluded_json", canonical_json(excluded))
         object.__setattr__(self, "provenance_json", canonical_json(json.loads(self.provenance_json)))
