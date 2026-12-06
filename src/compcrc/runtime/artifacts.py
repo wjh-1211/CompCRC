@@ -42,16 +42,18 @@ def result_directory(path):
 
 
 def prune_artifact_runs(parent, keep):
-    """Only remove recognized run artifacts inside this experiment directory."""
+    """Retain the two most recently published runs within this experiment."""
     marker = 'matrix.json' if (Path(keep) / 'matrix.json').exists() else 'audit.json'
-    for sibling in Path(parent).iterdir():
-        if sibling != Path(keep) and sibling.is_dir() and not sibling.name.startswith('.'):
-            if (sibling / 'index.json').is_file() and (sibling / marker).is_file():
-                shutil.rmtree(sibling)
+    previous = sorted((p for p in Path(parent).iterdir()
+                       if p != Path(keep) and p.is_dir() and not p.name.startswith('.')
+                       and (p / 'index.json').is_file() and (p / marker).is_file()),
+                      key=lambda p: (p / 'index.json').stat().st_mtime_ns, reverse=True)
+    for sibling in previous[1:]:
+        shutil.rmtree(sibling)
 
 
 def prune_preparations(dataset_root):
-    """Retain latest preparation per experiment, active runs and reference inputs."""
+    """Retain two preparations per experiment, active runs and reference inputs."""
     dataset_root = Path(dataset_root)
     parent = dataset_root / 'preparation'
     if not parent.exists():
@@ -70,21 +72,26 @@ def prune_preparations(dataset_root):
         report = json.loads(report_path.read_text())
         if report['status'] == 'RUNNING':
             keep.add(path.name)
-        experiment = report.get('experiment', 'standard')
-        if experiment not in latest or report_path.stat().st_mtime_ns > latest[experiment][0]:
-            latest[experiment] = (report_path.stat().st_mtime_ns, path.name)
-    keep.update(value[1] for value in latest.values())
+        else:
+            experiment = report.get('experiment', 'standard')
+            latest.setdefault(experiment, []).append((report_path.stat().st_mtime_ns, path.name))
+    for runs in latest.values():
+        keep.update(name for _, name in sorted(runs, reverse=True)[:2])
     for path in parent.iterdir():
         if path.is_dir() and (path / 'report.json').is_file() and path.name not in keep:
             shutil.rmtree(path)
 
 
 def prune_local_route_runs(parent, keep):
+    previous = []
     for path in Path(parent).iterdir():
         report_path = path / 'report.json'
         if path != Path(keep) and path.is_dir() and report_path.is_file():
             if json.loads(report_path.read_text())['status'] != 'RUNNING':
-                shutil.rmtree(path)
+                previous.append(path)
+    previous.sort(key=lambda p: (p / 'report.json').stat().st_mtime_ns, reverse=True)
+    for path in previous[1:]:
+        shutil.rmtree(path)
 
 
 def save_artifacts(root, *, dataset, experiment, run_id, audit, main_rows, certification_rows, queries):
