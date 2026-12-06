@@ -3,7 +3,7 @@
 
 # Keep the development progress board visible and versionable
 # !/DEVELOPMENT_PROGRESS.md
-/README.md
+!/README.md
 
 # Dataset exceeds GitHub's 100 MB file limit; keep it locally
 /data/mmlu/train.csv

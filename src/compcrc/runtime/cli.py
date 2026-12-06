@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 import uuid
 
 
-def run_dataset(dataset_name, argv=None):
+def run_dataset(dataset_name, argv=None, *, default_config=None):
     parser = argparse.ArgumentParser(description=f'{dataset_name}: CompCRC standard validation')
     parser.add_argument('--experiment', default='standard', choices=('standard', 'rq1', 'rq2', 'rq3', 'rq4'), help='standard, overall comparison, or fixed research grids')
-    parser.add_argument('--config', help=f'default: config/compcrc/{dataset_name}.json')
+    config_path = default_config or f'config/compcrc/{dataset_name}.json'
+    parser.add_argument('--config', default=config_path, help=f'default: {config_path}')
     parser.add_argument('--manifest', help='existing manifest; omitted for a new seeded split')
     parser.add_argument('--reference-run', help='rq1: existing CompCRC standard artifact directory (same config/manifest)')
     parser.add_argument('--outputs', help='explicit offline export; omitted to use local models/shared cache')
@@ -28,8 +29,6 @@ def run_dataset(dataset_name, argv=None):
         from compcrc.runtime.artifacts import validate_run_id
         if args.experiment in ('rq2', 'rq3', 'rq4') and args.alpha != .45:
             raise ValueError('RQ2–RQ4 use fixed protocol grids; do not override --alpha')
-        if args.experiment == 'rq1' and (not args.manifest or not args.reference_run):
-            raise ValueError('rq1 requires --manifest and --reference-run from the same CompCRC run')
         if args.experiment != 'rq1' and args.reference_run:
             raise ValueError('--reference-run is only used by rq1')
         if args.outputs and (args.cache_only or args.prepare_only):
@@ -64,6 +63,14 @@ def run_dataset(dataset_name, argv=None):
         samples = {s.sample_id: s for s in (*pool, *test_pool)}
         if args.experiment == 'rq1':
             from compcrc.runtime.overall_comparison import load_baseline_reference, baseline_settings
+            from compcrc.runtime.artifacts import latest_standard_reference
+            if not args.reference_run:
+                args.reference_run = latest_standard_reference(
+                    config.output_root(), dataset=dataset_name, config_hash=config.config_hash,
+                    manifest=manifest.to_dict())
+                if not args.reference_run:
+                    raise ValueError('rq1 needs a matching standard result; run python '
+                                     f'{dataset_name}.py first')
             load_baseline_reference(config, manifest, args.reference_run)
             baseline_settings(config)
         if args.outputs:

@@ -225,8 +225,8 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
              'candidate_records': candidate_records, 'pool_hash_before_selection': pool_hash,
              'pool_hash_after_certification': pool.to_dict()['pool_hash'],
              'selection_protocol': {
-                 'version': 'compcrc-drule-constrained-cei-v1',
-                 'objective': 'min_cei_then_rule_order_then_candidate_id',
+                 'version': 'compcrc-drule-constrained-cei-v2',
+                 'objective': 'min_cei_then_d_rule_risk_then_accuracy_cost_then_rule_order_then_candidate_id',
                  'reference': 'frozen_route_only_on_same_D_rule',
                  'minimum_accuracy': rule_reference.accuracy if pool.candidates else None,
                  'reference_average_cost': rule_reference.average_cost if pool.candidates else None,

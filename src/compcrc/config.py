@@ -251,7 +251,7 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     order = values['selection']['rule_order']
     if not isinstance(order, list) or len(order) != len(RULES) or set(order) != set(RULES):
         raise ConfigError('selection.rule_order must contain each of the eight rules once')
-    if values['selection']['tie_break'] != 'rule_order_then_candidate_id':
+    if values['selection']['tie_break'] != 'd_rule_risk_then_accuracy_cost_then_rule_order_then_candidate_id':
         raise ConfigError('Unsupported selection tie break')
     if not isinstance(values['selection']['evidence'], str) or not values['selection']['evidence'].strip():
         raise ConfigError('selection.evidence is required')

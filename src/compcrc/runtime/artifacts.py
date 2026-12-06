@@ -140,3 +140,20 @@ def load_artifacts(path):
             or audit['deployment']['candidate_hash'] != index['links']['candidate_hash']):
         raise ValueError('Artifact audit linkage mismatch')
     return audit
+
+
+def latest_standard_reference(root, *, dataset, config_hash, manifest):
+    """Find the newest verified standard run matching this exact protocol/split."""
+    parent = Path(root) / dataset / 'standard'
+    matches = []
+    for audit_path in parent.glob('*/audit.json'):
+        raw = json.loads(audit_path.read_text(encoding='utf-8'))
+        if (raw.get('config_hash') != config_hash
+                or raw.get('manifest') != manifest
+                or raw.get('selection_protocol', {}).get('version') != 'compcrc-drule-constrained-cei-v2'):
+            continue
+        audit = load_artifacts(audit_path.parent)
+        matches.append((audit_path.stat().st_mtime_ns, audit_path.parent, audit))
+    if not matches:
+        return None
+    return str(max(matches, key=lambda match: match[0])[1])

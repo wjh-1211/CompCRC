@@ -88,7 +88,7 @@ def prepare_route_gated(*, config, manifest, route, costs, get_outputs, global_a
         for row in diagnostics['stages']:
             row['empirical_check_status'] = 'Pass' if row['A_k'] else 'NC'
             row['crc_status'] = 'N/A'
-    protocol = {'variant': 'route_gated_cei_v1', 'formal_guarantee': 'none',
+    protocol = {'variant': 'route_gated_cei_v2', 'formal_guarantee': 'none',
                 'route_policy_hash': route.policy_hash, 'route_thresholds': route.thresholds,
                 'raw_confidence': config.values['versions']['confidence'],
                 'crc_confidence': config.values['versions']['confidence'],

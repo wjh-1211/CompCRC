@@ -38,8 +38,10 @@ def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='c
                      reference=None, rho_max=None):
     """Filter by the same D_rule reference, then rank frozen candidates.
 
-    The main method minimizes CEI; accuracy ranking belongs to Route-Gated.
-    No thresholds, budgets, or certification results enter this selection.
+    CEI ties prefer lower maximum D_rule empirical risk/budget utilization,
+    then higher accuracy and lower cost before the fixed rule/ID order.
+    This is development-set ranking, not certification. Frozen thresholds and
+    budgets never change, and independent certification results are not read.
     """
     from dataclasses import asdict
     import json
@@ -66,13 +68,18 @@ def select_candidate(pool, *, manifest, outputs, costs, rule_order, objective='c
         if reference is not None and (result.accuracy < reference.accuracy
                                      or result.cost_ratio(reference) > rho_max):
             continue
+        utilization = max(stage.risk_contribution / budget if budget else
+                          (inf if stage.risk_contribution else 0.)
+                          for stage, budget in zip(result.stages, candidate.local_budgets))
         scores.append((candidate, result.accuracy, result.average_cost,
-                       result.average_cost / result.accuracy if result.accuracy else inf))
-    scores.sort(key=lambda row: ((row[3],) if objective == 'cei' else (-row[1], row[2]))
+                       result.average_cost / result.accuracy if result.accuracy else inf,
+                       utilization))
+    scores.sort(key=lambda row: ((row[3], row[4], -row[1], row[2])
+                                if objective == 'cei' else (-row[1], row[2]))
                 + (order.index(row[0].rule), row[0].candidate_id))
     ranking = tuple(SelectionScore(c.candidate_id, c.candidate_hash, c.rule, accuracy,
                                    cost, cei, rank)
-                    for rank, (c, accuracy, cost, cei) in enumerate(scores, 1))
+                    for rank, (c, accuracy, cost, cei, _) in enumerate(scores, 1))
     if not ranking:
         return SelectionResult('no_candidate', None, None, split_hash, data_hash, (), order)
     winner = ranking[0]

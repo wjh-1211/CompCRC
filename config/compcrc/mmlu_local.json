@@ -165,8 +165,8 @@
       "flow_error",
       "cost_flow_error"
     ],
-    "tie_break": "rule_order_then_candidate_id",
-    "evidence": "CMP-20 engineering protocol fixed before selection; canonical eight-rule order, then candidate ID; historical tie rule unverified"
+    "tie_break": "d_rule_risk_then_accuracy_cost_then_rule_order_then_candidate_id",
+    "evidence": "CMP-CEI-TIE: exact CEI ties use lower maximum D_rule empirical risk/budget utilization, higher accuracy, lower cost, then canonical rule order and candidate ID; no certification/Test selection"
   },
   "deployment": {
     "certification_failure_fallback": "abstain",

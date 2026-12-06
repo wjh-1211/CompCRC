@@ -8,9 +8,10 @@ from compcrc.runtime.reporting import csv_text, json_text, rq1_table_rows
 
 DATASETS = ('mmlu', 'gsm8k', 'hellaswag')
 
-PAPER_METHODS = ('Route-only', 'Route-Gated CompCRC', 'CompCRC', 'Global-CRC',
+PAPER_METHODS = ('L1 only', 'Route-only', 'Route-Gated CompCRC', 'CompCRC', 'Global-CRC',
                  'FrugalGPT-style')
 PAPER_LABELS = {
+    'L1 only': 'L1 only',
     'Route-only': 'Route-only',
     'Route-Gated CompCRC': 'Route-Gated CompCRC (ours)',
     'CompCRC': 'CompCRC (ours)',
@@ -18,6 +19,7 @@ PAPER_LABELS = {
     'FrugalGPT-style': 'FrugalGPT',
 }
 PAPER_STYLES = {
+    'L1 only': dict(color='#8c564b', linestyle='-.', marker='v'),
     'Route-only': dict(color='#7f7f7f', linestyle='--', marker='s'),
     'Route-Gated CompCRC': dict(color='#2ca02c', linestyle=':', marker='D'),
     'CompCRC': dict(color='#ff7f0e', linestyle='-', marker='o'),
@@ -98,7 +100,7 @@ def _plots(rows, experiment, directory):
         fig, axes = plt.subplots(1, 3, figsize=(16, 5))
         x = ('MMLU', 'GSM8K', 'HellaSwag')
         fields = (('observed_risk', '(a) Observed risk', (0, .4)),
-                  ('normalized_cost_ratio', '(b) Cost ratio', (.5, 2.5)),
+                  ('normalized_cost_ratio', '(b) Cost ratio', (0, 2.5)),
                   ('accuracy', '(c) Accuracy', (.5, 1.)))
         for ax, (field, title, limits) in zip(axes, fields):
             for method in methods:
@@ -108,7 +110,9 @@ def _plots(rows, experiment, directory):
                     values.append(matches[0][field] if matches else float('nan'))
                 ax.plot(x, values, label=PAPER_LABELS[method], **PAPER_STYLES[method])
             ax.set_title(title, fontweight='bold')
-            ax.set_ylim(*limits)
+            plotted = [r[field] for r in rows if r['method'] in methods]
+            ax.set_ylim(min(limits[0], min(plotted) - .05),
+                        max(limits[1], max(plotted) + .05))
             ax.grid(alpha=.25)
             ax.tick_params(axis='x')
             ax.set_xlabel('')
@@ -116,7 +120,7 @@ def _plots(rows, experiment, directory):
         axes[1].set_ylabel('Cost ratio')
         axes[2].set_ylabel('Accuracy')
         handles, labels = axes[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc='lower center', ncol=5,
+        fig.legend(handles, labels, loc='lower center', ncol=3,
                    bbox_to_anchor=(.5, .035), frameon=False)
         fig.subplots_adjust(bottom=.2)
         save(fig, 'figure3_rq1_overall', rect=(0, .14, 1, 1))
