@@ -1,5 +1,5 @@
 """RQ2–RQ4 reuse the current standard kernel; freeze every point before Test."""
-from compcrc.baselines.route_baseline import calibrate_route_only
+from compcrc.baselines.route_baseline import calibrate_route_only, calibrate_route_reference
 from compcrc.baselines.global_crc import fit_global, check_global, simulate_global
 from compcrc.core.allocation import RULES
 from compcrc.core.certification import StageData, certify_cascade, certification_diagnostics
@@ -43,7 +43,11 @@ def run_research(*, experiment, config, manifest, output_source, global_alpha, r
     costs = CostModel.from_config(config)
     route_outputs = get('D_route')
     route = calibrate_route_only(manifest=manifest, sample_ids=manifest.splits['D_route'],
-                                confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs), config=config)
+                                confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs),
+                                config=config, outputs=route_outputs)
+    route_reference = calibrate_route_reference(
+        manifest=manifest, sample_ids=manifest.splits['D_route'],
+        confidences=tuple(tuple(v.confidence for v in stage) for stage in route_outputs), config=config)
     specifications = [(alpha, RULES) for alpha in grid]
     settings = baseline_settings(config) if experiment == 'rq4' else None
     if settings:
@@ -55,13 +59,13 @@ def run_research(*, experiment, config, manifest, output_source, global_alpha, r
     for index, (alpha, rules) in enumerate(specifications, 1):
         notify(f'[{experiment.upper()} {index}/{len(specifications)}] alpha={alpha:.2f}, rules={",".join(rules)}')
         pool, selection, candidate, certification, decision = prepare_compcrc(
-            config=config, manifest=manifest, get_outputs=get, route=route, costs=costs,
+            config=config, manifest=manifest, get_outputs=get, route=route_reference, costs=costs,
             global_alpha=alpha, rules=rules, progress=progress)
         gated = None
         if experiment == 'rq4':
             from compcrc.baselines.route_gated import prepare_route_gated
             gated_candidate, gated_decision, gated_audit = prepare_route_gated(
-                config=config, manifest=manifest, route=route, costs=costs,
+                config=config, manifest=manifest, route=route_reference, costs=costs,
                 get_outputs=get, global_alpha=alpha, progress=progress)
             gated = (gated_candidate, gated_decision, gated_audit)
         if experiment == 'rq3':
@@ -141,7 +145,7 @@ def run_research(*, experiment, config, manifest, output_source, global_alpha, r
             from compcrc.baselines.route_gated import simulate_route_gated
             gated_result = simulate_route_gated(
                 gated_candidate, gated_decision, test, costs, sample_ids=ids,
-                route_thresholds=route.thresholds)
+                route_thresholds=route_reference.thresholds)
             gated_status = ('Pass' if gated_audit['empirical_check_status'] == 'Pass' else 'NC')
             methods.append(('Route-Gated CompCRC', gated_result, gated_result,
                             gated_decision.state, gated_status, gated_candidate))

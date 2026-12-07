@@ -258,9 +258,15 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
     for section in ("route_only", "deployment"):
         if not isinstance(values[section], dict):
             raise ConfigError(f"{section} must be an object")
-    _expect_keys(values["route_only"], {"calibration_method", "target_coverage", "subset_fractions", "failure_fallback"}, "route_only")
+    route_keys = {"calibration_method", "target_coverage", "subset_fractions", "failure_fallback"}
+    if dataset == "gsm8k":
+        route_keys.add("accuracy_tolerance")
+    _expect_keys(values["route_only"], route_keys, "route_only")
     _expect_keys(values["deployment"], {"certification_failure_fallback", "cascade_end_fallback", "cascade_end_tie_break"}, "deployment")
     for key, value in values["route_only"].items():
+        if key == "accuracy_tolerance":
+            _finite_number(value, "route_only.accuracy_tolerance", minimum=0.0, maximum=1.0)
+            continue
         if value is not None and key not in {"target_coverage", "subset_fractions"} and (not isinstance(value, str) or not value.strip()):
             raise ConfigError(f"route_only.{key} must be a non-empty identifier or null")
         if value is not None and key in {"target_coverage", "subset_fractions"}:
@@ -272,7 +278,8 @@ def _validate_config(values: Mapping[str, Any], dataset: str) -> None:
                     raise ConfigError(f"route_only.{key} values must be positive")
             if key == "subset_fractions" and not math.isclose(sum(value), 1.0, rel_tol=0, abs_tol=1e-12):
                 raise ConfigError("route_only.subset_fractions must sum to one")
-    for key, expected in (("calibration_method", "independent_quantile_v1"), ("failure_fallback", "error")):
+    route_method = "l1_accuracy_retention_min_cost_v1" if dataset == "gsm8k" else "independent_quantile_v1"
+    for key, expected in (("calibration_method", route_method), ("failure_fallback", "error")):
         if values["route_only"][key] not in (None, expected):
             raise ConfigError(f"route_only.{key} only supports {expected!r}")
     failure = values['deployment']['certification_failure_fallback']

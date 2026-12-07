@@ -162,7 +162,7 @@ def run(*, config=None, runtime=None, model_factory=LocalModel):
         policy = calibrate_route_only(
             manifest=manifest, sample_ids=route_ids,
             confidences=tuple(tuple(output.confidence for output in stage[:n]) for stage in stage_outputs),
-            config=config,
+            config=config, outputs=tuple(tuple(stage[:n]) for stage in stage_outputs),
         )
         frozen_hash = policy.policy_hash
         result = policy.simulate(tuple(stage[n:] for stage in stage_outputs),

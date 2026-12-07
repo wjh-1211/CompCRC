@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "config_version": "gsm8k-local-validation-v1",
+  "config_version": "gsm8k-route-baseline-isolated-v3",
   "dataset": "gsm8k",
   "sources": {
     "train": {
@@ -131,7 +131,8 @@
     "tie_break": "threshold_tuple_ascending"
   },
   "route_only": {
-    "calibration_method": "independent_quantile_v1",
+    "calibration_method": "l1_accuracy_retention_min_cost_v1",
+    "accuracy_tolerance": 0.015,
     "target_coverage": [
       0.75,
       0.85,

@@ -3,7 +3,7 @@
 from dataclasses import asdict
 import json
 
-from compcrc.baselines.route_baseline import calibrate_route_only
+from compcrc.baselines.route_baseline import calibrate_route_only, calibrate_route_reference
 from compcrc.core.candidate_builder import build_candidate_pool
 from compcrc.core.selection import SelectionResult, select_candidate
 from compcrc.core.certification import certify_selected, certification_diagnostics
@@ -149,28 +149,33 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
     notify(f'[Route-only][D_route] 开始校准：{len(manifest.splits["D_route"])}题')
     route_outputs = get_outputs('D_route')
     route = calibrate_route_only(manifest=manifest, sample_ids=manifest.splits['D_route'],
-                                 confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs), config=config)
+                                 confidences=tuple(tuple(v.confidence for v in s) for s in route_outputs),
+                                 config=config, outputs=route_outputs)
+    route_reference = calibrate_route_reference(
+        manifest=manifest, sample_ids=manifest.splits['D_route'],
+        confidences=tuple(tuple(v.confidence for v in stage) for stage in route_outputs), config=config)
     notify('[Route-only][D_route] 校准完成')
     pool, selection, candidate, certification, decision = prepare_compcrc(
-        config=config, manifest=manifest, get_outputs=get_outputs, route=route, costs=costs,
+        config=config, manifest=manifest, get_outputs=get_outputs, route=route_reference, costs=costs,
         global_alpha=global_alpha, progress=progress)
     pool_hash = pool.to_dict()['pool_hash']
-    rule_reference = (route.simulate(get_outputs('D_rule'), costs, sample_ids=manifest.splits['D_rule'])
+    rule_reference = (route_reference.simulate(get_outputs('D_rule'), costs, sample_ids=manifest.splits['D_rule'])
                       if pool.candidates else None)
     from compcrc.baselines.route_gated import METHOD, compare_route_gates, prepare_route_gated, simulate_route_gated
     gated_candidate, gated_decision, gated_audit = prepare_route_gated(
-        config=config, manifest=manifest, route=route, costs=costs,
+        config=config, manifest=manifest, route=route_reference, costs=costs,
         get_outputs=get_outputs, global_alpha=global_alpha, progress=progress)
     notify(f'[Test] 开始三方法评估：{len(manifest.splits["Test"])}题')
     test_outputs = get_outputs('Test')
     reference = route.simulate(test_outputs, costs, sample_ids=manifest.splits['Test'])
     deployed = simulate_deployment(decision, candidate, test_outputs, costs, sample_ids=manifest.splits['Test'])
     gated = simulate_route_gated(gated_candidate, gated_decision, test_outputs, costs,
-                                  sample_ids=manifest.splits['Test'], route_thresholds=route.thresholds)
+                                  sample_ids=manifest.splits['Test'], route_thresholds=route_reference.thresholds)
+    gate_reference = route_reference.simulate(test_outputs, costs, sample_ids=manifest.splits['Test'])
     gated_audit['gate_activity'] = compare_route_gates(
-        gated_candidate, gated_decision, route.thresholds, reference, gated)
+        gated_candidate, gated_decision, route_reference.thresholds, gate_reference, gated)
     notify(f'[Route-Gated][Test诊断] {gated_audit["gate_activity"]["interpretation"]}；'
-           f'相对Route-only路由变化 {gated_audit["gate_activity"]["changed_route_count"]}题，'
+           f'相对内部路由参考路由变化 {gated_audit["gate_activity"]["changed_route_count"]}题，'
            f'答案变化 {gated_audit["gate_activity"]["changed_answer_count"]}题')
     methods = (('Route-only', reference, 'route_only'),
                ('CompCRC', deployed, decision.state), (METHOD, gated, gated_decision.state))
@@ -227,7 +232,7 @@ def run_standard(*, config, manifest, output_source, global_alpha, run_id, outpu
              'selection_protocol': {
                  'version': 'compcrc-drule-constrained-cei-v2',
                  'objective': 'min_cei_then_d_rule_risk_then_accuracy_cost_then_rule_order_then_candidate_id',
-                 'reference': 'frozen_route_only_on_same_D_rule',
+                 'reference': 'frozen_route_reference_on_same_D_rule',
                  'minimum_accuracy': rule_reference.accuracy if pool.candidates else None,
                  'reference_average_cost': rule_reference.average_cost if pool.candidates else None,
                  'cost_ratio_cap': config.values['allocator']['rho_max'],

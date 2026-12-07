@@ -1,5 +1,36 @@
 # CompCRC
 
+## GSM8K：标准实验与 RQ1–RQ4 启动
+
+在仓库根目录运行。先使用当前默认配置 `config/compcrc/gsm8k.json` 生成标准实验参考：
+
+```bash
+python gsm8k.py
+```
+
+然后按需运行 RQ1–RQ4，每行均可单独复制：
+
+```bash
+python gsm8k.py --experiment rq1
+python gsm8k.py --experiment rq2
+python gsm8k.py --experiment rq3
+python gsm8k.py --experiment rq4
+```
+
+若要从标准实验开始依次运行全部实验，复制这一行；任何一步失败都会停止后续步骤：
+
+```bash
+python gsm8k.py && python gsm8k.py --experiment rq1 && python gsm8k.py --experiment rq2 && python gsm8k.py --experiment rq3 && python gsm8k.py --experiment rq4
+```
+
+RQ1 比较各方法整体表现；RQ2 展示阶段风险；RQ3 对比主方法选中规则与 Uniform；RQ4 扫描预算网格。RQ1 自动匹配当前配置、manifest 和选择协议一致的标准结果，无需手填参考路径；配置或协议变化后，先重新运行 `python gsm8k.py`。RQ2–RQ4 使用配置中的固定网格，无需额外指定 `--alpha`。
+
+所有命令复用共享推理缓存，缺失预测时加载模型补齐；数据和模型须已按配置准备。终端会打印指标与具体产物目录，结果保存到 `results/compcrc/gsm8k/<standard或rq1–rq4>/<run_id>/`。
+
+GSM8K 的 Route-only 在 D_route 上选择 L1 阈值：以配置中的分位数策略作参考，保留 L2/L3 阈值，允许完整级联准确率最多下降1.5个百分点，再选成本最低者；同成本优先准确率高、阈值小。枚举实际置信度取值，接受率由数据决定。选择只使用 D_route 的预测和正确性，不使用 Test 或 CompCRC 的测试排名。配置位于 `config/compcrc/gsm8k.json`，当前方法为 `l1_accuracy_retention_min_cost_v1`。
+
+`python gsm8k.py` 会按当前代码重新构建、选择和认证标准实验策略。两种 CRC 方法始终使用原分位数路由作为内部参考；调整后的 Route-only 仅用于基线评估及成本归一化，不传入候选构建、D_rule 筛选或 Route-Gated 门控。此前的 `route_only_comparison` 是冻结历史 CRC 策略的单独对比，不作为 RQ1 的标准参考。
+
 ## MMLU 与 HellaSwag：RQ1–RQ4 实验启动
 
 在仓库根目录运行以下命令。每条命令只指定数据集入口和实验名，不需要手动填写配置、manifest、outputs、alpha 或运行编号。程序使用当前默认实验配置、固定数据划分和共享推理缓存；缓存中缺少预测时会正常加载注册模型并补齐。
