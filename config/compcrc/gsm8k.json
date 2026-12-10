@@ -125,7 +125,7 @@
     "rho_max": 1.5
   },
   "threshold_search": {
-    "grid_size": 25,
+    "grid_size": 49,
     "quantile_method": "linear",
     "stopping_tolerance": 1e-06,
     "tie_break": "threshold_tuple_ascending"
